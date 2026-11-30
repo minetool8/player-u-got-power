@@ -75,6 +75,15 @@ public final class CoreSelfTest {
             check(m.checkInvariants() == null, "invariants after cancel " + how);
         }
 
+        // 3c. cure + reset + accessors
+        m = mgr(3); m.down(A); m.startRevive(B, A, 1);
+        check(m.reviving(B).equals(A) && m.revivedBy(A).equals(B), "revive accessors");
+        check(m.downedIds().contains(A) && m.downedIds().size() == 1, "downedIds");
+        check(m.cure(A) && m.lifeState(A) == LifeState.NORMAL && m.reviving(B) == null, "cure clears links");
+        check(!m.cure(A), "cure only works when downed");
+        m.reset();
+        check(m.lifeState(A) == LifeState.NORMAL && m.downedIds().isEmpty(), "reset");
+
         // 4. carry
         m = mgr(3); m.down(A);
         check(m.startCarry(B, A, 1.0) == Result.OK, "carry start");

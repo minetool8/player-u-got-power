@@ -79,6 +79,29 @@ public final class ReviveManager {
         return r == null ? 0f : Math.min(1f, r.reviveTicks / (float) cfg.reviveTicks());
     }
 
+    public UUID reviving(UUID id) { Actor a = actors.get(id); return a == null ? null : a.reviving; }
+    public UUID revivedBy(UUID id) { Actor a = actors.get(id); return a == null ? null : a.revivedBy; }
+    public java.util.Set<UUID> downedIds() {
+        java.util.Set<UUID> out = new java.util.HashSet<>();
+        for (Actor a : actors.values()) if (a.life == LifeState.DOWNED) out.add(a.id);
+        return out;
+    }
+
+    /** Instantly recover a DOWNED actor (command / debug). Emits REVIVED. */
+    public boolean cure(UUID id) {
+        Actor a = actors.get(id);
+        if (a == null || a.life != LifeState.DOWNED) return false;
+        invalidate(id, "cured");
+        a.life = LifeState.NORMAL;
+        a.downedLeft = 0;
+        a.recoveryTicks = cfg.recoveryTicks();
+        emit(ReviveEvent.Type.REVIVED, id, null, String.valueOf(cfg.reviveHealthFraction));
+        return true;
+    }
+
+    /** Forget everything (world unload). */
+    public void reset() { actors.clear(); events.clear(); }
+
     public double speedMultiplier(UUID id) {
         Actor a = actors.get(id);
         if (a == null) return 1.0;

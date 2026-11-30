@@ -1,64 +1,34 @@
 package dev.revive.forge;
 
-import dev.revive.core.LifeState;
 import dev.revive.core.ReviveConfig;
-import dev.revive.core.ReviveEvent;
 import dev.revive.core.ReviveManager;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.entity.living.LivingDeathEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.event.entity.EntityAttributeCreationEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
 
-/**
- * PHASE 1 GLUE - UNVERIFIED: written against Forge 1.20.1 (47.x) API from memory, NOT yet compiled
- * against Forge (Forge maven was unreachable in the authoring sandbox). Expect small signature fixes.
- *
- * Intercepts lethal damage on players, enters the DOWNED state instead, and drives the server tick.
- * Ragdoll, HUD heart, input handling and networking come in later phases.
- */
-@Mod("revive")
+/** UNVERIFIED: not compiled against Forge yet. All behaviour lives in ServerEvents / ClientEvents. */
+@Mod(ReviveMod.ID)
 public final class ReviveMod {
+    public static final String ID = "revive";
     public static final ReviveConfig CONFIG = new ReviveConfig();
     public static final ReviveManager MANAGER = new ReviveManager(CONFIG);
+    public static double headshotMultiplier = 1.5;
+
+    public static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, ID);
+    public static final RegistryObject<EntityType<ReviveDummy>> DUMMY = ENTITIES.register("dummy",
+            () -> EntityType.Builder.<ReviveDummy>of(ReviveDummy::new, MobCategory.MISC).sized(0.6f, 1.8f).clientTrackingRange(10).build("dummy"));
 
     public ReviveMod() {
-        MinecraftForge.EVENT_BUS.register(this);
+        ReviveNet.init();
+        ENTITIES.register(FMLJavaModLoadingContext.get().getModEventBus());
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(ReviveMod::attributes);
     }
 
-    @SubscribeEvent
-    public void onLogin(PlayerEvent.PlayerLoggedInEvent e) {
-        MANAGER.register(e.getEntity().getUUID());
-        MANAGER.setOnline(e.getEntity().getUUID(), true);
-    }
-
-    @SubscribeEvent
-    public void onLogout(PlayerEvent.PlayerLoggedOutEvent e) {
-        MANAGER.setOnline(e.getEntity().getUUID(), false);
-    }
-
-    @SubscribeEvent
-    public void onChangeDimension(PlayerEvent.PlayerChangedDimensionEvent e) {
-        MANAGER.invalidate(e.getEntity().getUUID(), "dimension change");
-    }
-
-    @SubscribeEvent
-    public void onDeath(LivingDeathEvent e) {
-        if (!(e.getEntity() instanceof ServerPlayer p)) return;
-        if (MANAGER.lifeState(p.getUUID()) == LifeState.NORMAL && MANAGER.down(p.getUUID())) {
-            e.setCanceled(true);
-            p.setHealth(1.0F);
-        }
-    }
-
-    @SubscribeEvent
-    public void onServerTick(TickEvent.ServerTickEvent e) {
-        if (e.phase != TickEvent.Phase.END) return;
-        MANAGER.tick();
-        for (ReviveEvent ev : MANAGER.drainEvents()) {
-            // Phase 2+: sync to clients, play animations, kill the real player on DIED, etc.
-        }
-    }
+    private static void attributes(EntityAttributeCreationEvent e) { e.put(DUMMY.get(), ReviveDummy.attrs().build()); }
 }

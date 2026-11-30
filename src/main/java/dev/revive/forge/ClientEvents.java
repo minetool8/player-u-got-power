@@ -1,0 +1,154 @@
+package dev.revive.forge;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.player.Input;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.*;
+import net.minecraftforge.client.gui.overlay.ForgeGui;
+import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/** UNVERIFIED client code: written from memory of Forge 1.20.1 APIs, not compiled against Forge yet. */
+public final class ClientEvents {
+    static final ResourceLocation ICONS = new ResourceLocation("textures/gui/icons.png");
+    static final KeyMapping CARRY_KEY = new KeyMapping("key.revive.carry", InputConstants.KEY_G, "key.categories.revive");
+    static final KeyMapping DRAG_KEY = new KeyMapping("key.revive.drag", InputConstants.KEY_H, "key.categories.revive");
+    static boolean holdSent;
+
+    @Mod.EventBusSubscriber(modid = ReviveMod.ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
+    public static final class ModBus {
+        @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e) { e.register(CARRY_KEY); e.register(DRAG_KEY); }
+        @SubscribeEvent public static void renderers(EntityRenderersEvent.RegisterRenderers e) { e.registerEntityRenderer(ReviveMod.DUMMY.get(), ReviveDummyRenderer::new); }
+        @SubscribeEvent public static void overlays(RegisterGuiOverlaysEvent e) {
+            e.registerAbove(VanillaGuiOverlay.HOTBAR.id(), "revive_hud", ClientEvents::renderHud);
+        }
+    }
+
+    @Mod.EventBusSubscriber(modid = ReviveMod.ID, value = Dist.CLIENT)
+    public static final class ForgeBus {
+        @SubscribeEvent
+        public static void tick(TickEvent.ClientTickEvent e) {
+            if (e.phase != TickEvent.Phase.END) return;
+            Minecraft mc = Minecraft.getInstance();
+            Player p = mc.player;
+            if (p == null || mc.level == null) { ClientState.reset(); return; }
+            if (ClientState.downed) {
+                p.setPose(Pose.SWIMMING);
+                p.setSprinting(false);
+                if (ClientState.carried && mc.options.keyJump.isDown() && p.tickCount % 5 == 0)
+                    ReviveNet.CH.sendToServer(new ReviveNet.ActionMsg(4, 0));
+                while (CARRY_KEY.consumeClick()) { }
+                while (DRAG_KEY.consumeClick()) { }
+                return;
+            }
+            if (ClientState.carrying) p.setSprinting(false);
+            LivingEntity t = lookedAtDowned(mc);
+            if (t != null && !ClientState.carrying && mc.options.keyUse.isDown()) {
+                ReviveNet.CH.sendToServer(new ReviveNet.ActionMsg(0, t.getId()));
+                holdSent = true;
+            } else if (holdSent) {
+                ReviveNet.CH.sendToServer(new ReviveNet.ActionMsg(1, 0));
+                holdSent = false;
+            }
+            while (CARRY_KEY.consumeClick()) {
+                if (ClientState.carrying) ReviveNet.CH.sendToServer(new ReviveNet.ActionMsg(3, 0));
+                else if (t != null) ReviveNet.CH.sendToServer(new ReviveNet.ActionMsg(2, t.getId()));
+            }
+            while (DRAG_KEY.consumeClick()) {
+                if (ClientState.carrying) ReviveNet.CH.sendToServer(new ReviveNet.ActionMsg(3, 0));
+                else if (t != null) ReviveNet.CH.sendToServer(new ReviveNet.ActionMsg(5, t.getId()));
+            }
+        }
+
+        @SubscribeEvent
+        public static void move(MovementInputUpdateEvent e) {
+            Input in = e.getInput();
+            if (ClientState.downed) {
+                in.leftImpulse = 0; in.forwardImpulse = 0;
+                in.up = in.down = in.left = in.right = false;
+                in.jumping = false; in.shiftKeyDown = false;
+            } else if (ClientState.carrying) {
+                in.jumping = false;
+            }
+        }
+
+        @SubscribeEvent
+        public static void interact(InputEvent.InteractionKeyMappingTriggered e) {
+            if (ClientState.downed) { e.setCanceled(true); e.setSwingHand(false); }
+        }
+
+        @SubscribeEvent
+        public static void renderPlayer(RenderPlayerEvent.Pre e) {
+            if (ClientState.downedSet.contains(e.getEntity().getUUID())) e.getEntity().setPose(Pose.SWIMMING);
+        }
+
+        @SubscribeEvent
+        public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { ClientState.reset(); }
+    }
+
+    static LivingEntity lookedAtDowned(Minecraft mc) {
+        if (mc.player != null && mc.hitResult instanceof EntityHitResult r && r.getEntity() instanceof LivingEntity t
+                && ClientState.downedSet.contains(t.getUUID()) && mc.player.distanceTo(t) <= 3.0f) return t;
+        return null;
+    }
+
+    static void renderHud(ForgeGui gui, GuiGraphics g, float pt, int w, int h) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.options.hideGui || mc.player == null) return;
+        var font = mc.font;
+        if (ClientState.downed) {
+            float frac = Mth.clamp(ClientState.left / (float) ClientState.total, 0f, 1f);
+            int a = (int) (50 + 110 * (1f - frac));
+            g.fill(0, 0, w, h, (a << 24) | 0x500000);               // red vignette-ish tint, darker as time runs out
+            drawHeart(g, w / 2, h - 135, 6, frac);
+            int s = Math.max(0, ClientState.left / 20);
+            g.drawCenteredString(font, String.format("%d:%02d", s / 60, s % 60), w / 2, h - 72, frac > 0.3f ? 0xFFFFFF : 0xFF5555);
+            g.drawCenteredString(font, "YOU ARE DOWNED", w / 2, h / 2 - 60, 0xFF5555);
+            if (ClientState.carried) g.drawCenteredString(font, "Being carried - press Jump to get off", w / 2, h / 2 - 46, 0xFFFFFF);
+            else if (ClientState.progress > 0f) {
+                g.drawCenteredString(font, "Being revived...", w / 2, h / 2 - 46, 0x55FF55);
+                bar(g, w, h, ClientState.progress);
+            } else g.drawCenteredString(font, "Wait for a teammate", w / 2, h / 2 - 46, 0xAAAAAA);
+            return;
+        }
+        if (ClientState.reviving) { g.drawCenteredString(font, "Reviving - keep holding Right-Click", w / 2, h / 2 + 10, 0x55FF55); bar(g, w, h, ClientState.progress); }
+        else if (ClientState.carrying) g.drawCenteredString(font, "Carrying - press G or H to put down", w / 2, h / 2 + 10, 0xFFFFFF);
+        else if (lookedAtDowned(mc) != null) g.drawCenteredString(font, "Hold Right-Click: Revive   G: Shoulder carry   H: Drag", w / 2, h / 2 + 10, 0xFFFFFF);
+    }
+
+    static void bar(GuiGraphics g, int w, int h, float p) {
+        g.fill(w / 2 - 50, h / 2 + 24, w / 2 + 50, h / 2 + 30, 0xAA000000);
+        g.fill(w / 2 - 50, h / 2 + 24, w / 2 - 50 + (int) (100 * Mth.clamp(p, 0f, 1f)), h / 2 + 30, 0xFF55FF55);
+    }
+
+    /** Big heart: dark base, red fills from the bottom up as a fraction of remaining time. */
+    static void drawHeart(GuiGraphics g, int cx, int top, int scale, float frac) {
+        int size = 9 * scale, x = cx - size / 2;
+        PoseStack ps = g.pose();
+        ps.pushPose(); ps.translate(x, top, 0); ps.scale(scale, scale, 1f);
+        g.blit(ICONS, 0, 0, 16, 0, 9, 9);
+        RenderSystem.setShaderColor(0.08f, 0.08f, 0.08f, 1f);
+        g.blit(ICONS, 0, 0, 52, 0, 9, 9);
+        RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+        ps.popPose();
+        int fill = Math.round(size * frac);
+        g.enableScissor(x, top + size - fill, x + size, top + size);
+        ps.pushPose(); ps.translate(x, top, 0); ps.scale(scale, scale, 1f);
+        g.blit(ICONS, 0, 0, 52, 0, 9, 9);
+        ps.popPose();
+        g.disableScissor();
+    }
+}
