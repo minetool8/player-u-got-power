@@ -311,8 +311,8 @@ public final class ServerEvents {
     // ---------------- test commands (no permission needed in this test build) ----------------
     @SubscribeEvent
     public static void onCommands(RegisterCommandsEvent e) {
-        CommandDispatcher<CommandSourceStack> d = e.getDispatcher();
-        d.register(Commands.literal("revive")
+        CommandDispatcher<CommandSourceStack> dispatcher = e.getDispatcher();
+        dispatcher.register(Commands.literal("revive")
             .then(Commands.literal("down").executes(c -> {
                 ServerPlayer p = c.getSource().getPlayerOrException();
                 M.register(p.getUUID());
