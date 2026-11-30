@@ -1,0 +1,24 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="revive"
+version="0.1.0"
+displayName="Revive"
+authors="Revive team"
+description='''Downed state, revival, carrying, ragdoll death and persistent corpses for zombie survival packs.'''
+
+[[dependencies.revive]]
+    modId="forge"
+    mandatory=true
+    versionRange="[47,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.revive]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1,1.21)"
+    ordering="NONE"
+    side="BOTH"
