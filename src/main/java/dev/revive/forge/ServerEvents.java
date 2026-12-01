@@ -18,6 +18,8 @@ import net.minecraft.world.entity.LivingEntity;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.logging.LogUtils;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
@@ -61,7 +63,7 @@ public final class ServerEvents {
     private static void bar(ServerPlayer p, String s) { p.displayClientMessage(Component.literal(s), true); }
 
     // ---------------- down / death ----------------
-    private static boolean tracked(LivingEntity le) { return le instanceof ServerPlayer || le instanceof ReviveDummy; }
+    private static boolean tracked(LivingEntity le) { return le instanceof ServerPlayer || le instanceof ReviveDummy || le.getTags().contains("revive_dummy"); }
 
     static Entity find(MinecraftServer srv, UUID id) {
         ServerPlayer sp = srv.getPlayerList().getPlayer(id);
@@ -92,7 +94,7 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void onLeave(EntityLeaveLevelEvent e) {
-        if (e.getEntity() instanceof ReviveDummy d && !e.getLevel().isClientSide) M.forget(d.getUUID());
+        if (!e.getLevel().isClientSide && (e.getEntity() instanceof ReviveDummy || e.getEntity().getTags().contains("revive_dummy"))) M.forget(e.getEntity().getUUID());
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -381,6 +383,7 @@ public final class ServerEvents {
         if (ent == null) return;
         ent.setNoGravity(false);
         if (stand && ent.isAlive()) {
+            if (ent instanceof ArmorStand a) a.setInvisible(false);
             ent.setPos(r.get(Ragdoll.P, 0), r.lowestY() + 0.02, r.get(Ragdoll.P, 2));
             ent.setDeltaMovement(Vec3.ZERO);
             if (ent instanceof ServerPlayer sp) sp.connection.teleport(ent.getX(), ent.getY(), ent.getZ(), sp.getYRot(), sp.getXRot());
@@ -396,6 +399,34 @@ public final class ServerEvents {
         lastPing.put(id, now);
         Component m = Component.literal("[Revive] " + p.getName().getString() + " is DOWN at " + (int) p.getX() + ", " + (int) p.getY() + ", " + (int) p.getZ());
         for (ServerPlayer o : p.getServer().getPlayerList().getPlayers()) o.sendSystemMessage(m);
+    }
+
+    /** Spawn a test dummy; returns null if something cancelled it joining the world. */
+    private static LivingEntity trySpawn(ServerLevel lvl, Vec3 pos, float yaw, boolean custom) {
+        LivingEntity e;
+        if (custom) {
+            ReviveDummy d = ReviveMod.DUMMY.get().create(lvl);
+            if (d == null) return null;
+            d.moveTo(pos.x, pos.y, pos.z, yaw + 180f, 0f);
+            d.finalizeSpawn(lvl, lvl.getCurrentDifficultyAt(d.blockPosition()), MobSpawnType.COMMAND, null, null);
+            d.setGlowingTag(true);
+            e = d;
+        } else {
+            ArmorStand a = EntityType.ARMOR_STAND.create(lvl);
+            if (a == null) return null;
+            a.moveTo(pos.x, pos.y, pos.z, yaw + 180f, 0f);
+            a.setSmall(true);
+            a.setInvisible(true); // the ragdoll draws the body
+            e = a;
+        }
+        e.setCustomName(Component.literal("Test Dummy"));
+        e.setCustomNameVisible(true);
+        e.addTag("revive_dummy");
+        lvl.addFreshEntityWithPassengers(e);
+        boolean present = lvl.getEntity(e.getUUID()) != null;
+        LOG.info("[revive] dummy spawn custom={} present={} type={}", custom, present, e.getType());
+        if (!present) { e.discard(); return null; }
+        return e;
     }
 
     // ---------------- test commands (no permission needed in this test build) ----------------
@@ -425,34 +456,24 @@ public final class ServerEvents {
                 .executes(c -> {
                     ServerPlayer p = c.getSource().getPlayerOrException();
                     ServerLevel lvl = p.serverLevel();
-                    ReviveDummy dm = ReviveMod.DUMMY.get().create(lvl);
-                    if (dm == null) { msg(c, "Dummy FAILED: EntityType.create returned null"); return 0; }
                     Vec3 look = p.getLookAngle();
                     Vec3 pos = p.position().add(look.x * 2.5, 0, look.z * 2.5);
-                    dm.moveTo(pos.x, pos.y, pos.z, p.getYRot() + 180f, 0f);
-                    dm.setCustomName(Component.literal("Test Dummy"));
-                    dm.setCustomNameVisible(true);
-                    dm.setGlowingTag(true);
-                    dm.finalizeSpawn(lvl, lvl.getCurrentDifficultyAt(dm.blockPosition()), MobSpawnType.COMMAND, null, null);
-                    lvl.addFreshEntityWithPassengers(dm);
-                    boolean added = !dm.isRemoved();
-                    boolean present = lvl.getEntity(dm.getUUID()) != null;
-                    LOG.info("[revive] dummy spawn: added={} present={} alive={} id={} pos={}", added, present, dm.isAlive(), dm.getId(), dm.position());
-                    if (!added || !present || !dm.isAlive()) {
-                        msg(c, "Dummy spawn was REFUSED (added=" + added + ", present=" + present + ", alive=" + dm.isAlive() + "). Another mod is cancelling the entity - send me latest.log");
-                        return 0;
-                    }
+                    String kind = "custom dummy";
+                    LivingEntity dm = trySpawn(lvl, pos, p.getYRot(), true);
+                    if (dm == null) { dm = trySpawn(lvl, pos, p.getYRot(), false); kind = "armor-stand fallback (custom entity was blocked by another mod)"; }
+                    if (dm == null) { msg(c, "Dummy spawn REFUSED for both the custom entity and an armor stand. Another mod blocks entities joining the world - tell me which mods spawn/cull mobs."); return 0; }
                     M.register(dm.getUUID());
                     M.down(dm.getUUID());
                     dm.setHealth(2.0F);
                     startRagdoll(dm, null);
-                    msg(c, String.format("Spawned dummy #%d at %.1f %.1f %.1f (glowing). Right-Click hold = revive, G = shoulder, H = drag", dm.getId(), dm.getX(), dm.getY(), dm.getZ()));
+                    msg(c, String.format("Spawned %s #%d at %.1f %.1f %.1f. Right-Click hold = revive, G = shoulder, H = drag", kind, dm.getId(), dm.getX(), dm.getY(), dm.getZ()));
                     return 1; })
                 .then(Commands.literal("clear").executes(c -> {
                     ServerPlayer p = c.getSource().getPlayerOrException();
-                    int n = 0;
-                    for (ReviveDummy x2 : p.serverLevel().getEntities(ReviveMod.DUMMY.get(), x -> true)) { x2.discard(); n++; }
-                    msg(c, "Removed " + n + " dummies");
+                    List<Entity> kill = new ArrayList<>();
+                    for (Entity en : p.serverLevel().getAllEntities()) if (en instanceof ReviveDummy || en.getTags().contains("revive_dummy")) kill.add(en);
+                    for (Entity en : kill) en.discard();
+                    msg(c, "Removed " + kill.size() + " dummies");
                     return 1; })))
             .then(Commands.literal("set")
                 .then(Commands.literal("downed").then(Commands.argument("seconds", IntegerArgumentType.integer(5, 3600)).executes(c -> {
