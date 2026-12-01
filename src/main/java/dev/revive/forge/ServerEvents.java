@@ -5,6 +5,7 @@ import dev.revive.core.*;
 import java.util.*;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -415,7 +416,11 @@ public final class ServerEvents {
             ArmorStand a = EntityType.ARMOR_STAND.create(lvl);
             if (a == null) return null;
             a.moveTo(pos.x, pos.y, pos.z, yaw + 180f, 0f);
-            a.setSmall(true);
+            // ArmorStand#setSmall is private in 1.20.1, so set the "Small" flag through its NBT instead
+            CompoundTag small = new CompoundTag();
+            a.saveWithoutId(small);
+            small.putBoolean("Small", true);
+            a.load(small);
             a.setInvisible(true); // the ragdoll draws the body
             e = a;
         }
