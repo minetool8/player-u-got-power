@@ -425,32 +425,33 @@ public final class ServerEvents {
                 .executes(c -> {
                     ServerPlayer p = c.getSource().getPlayerOrException();
                     ServerLevel lvl = p.serverLevel();
-                    ReviveDummy d = ReviveMod.DUMMY.get().create(lvl);
-                    if (d == null) { msg(c, "Dummy FAILED: EntityType.create returned null"); return 0; }
+                    ReviveDummy dm = ReviveMod.DUMMY.get().create(lvl);
+                    if (dm == null) { msg(c, "Dummy FAILED: EntityType.create returned null"); return 0; }
                     Vec3 look = p.getLookAngle();
                     Vec3 pos = p.position().add(look.x * 2.5, 0, look.z * 2.5);
-                    d.moveTo(pos.x, pos.y, pos.z, p.getYRot() + 180f, 0f);
-                    d.setCustomName(Component.literal("Test Dummy"));
-                    d.setCustomNameVisible(true);
-                    d.setGlowingTag(true);
-                    d.finalizeSpawn(lvl, lvl.getCurrentDifficultyAt(d.blockPosition()), MobSpawnType.COMMAND, null, null);
-                    boolean added = lvl.addFreshEntityWithPassengers(d);
-                    boolean present = lvl.getEntity(d.getUUID()) != null;
-                    LOG.info("[revive] dummy spawn: added={} present={} alive={} id={} pos={}", added, present, d.isAlive(), d.getId(), d.position());
-                    if (!added || !present || !d.isAlive()) {
-                        msg(c, "Dummy spawn was REFUSED (added=" + added + ", present=" + present + ", alive=" + d.isAlive() + "). Another mod is cancelling the entity - send me latest.log");
+                    dm.moveTo(pos.x, pos.y, pos.z, p.getYRot() + 180f, 0f);
+                    dm.setCustomName(Component.literal("Test Dummy"));
+                    dm.setCustomNameVisible(true);
+                    dm.setGlowingTag(true);
+                    dm.finalizeSpawn(lvl, lvl.getCurrentDifficultyAt(dm.blockPosition()), MobSpawnType.COMMAND, null, null);
+                    lvl.addFreshEntityWithPassengers(dm);
+                    boolean added = !dm.isRemoved();
+                    boolean present = lvl.getEntity(dm.getUUID()) != null;
+                    LOG.info("[revive] dummy spawn: added={} present={} alive={} id={} pos={}", added, present, dm.isAlive(), dm.getId(), dm.position());
+                    if (!added || !present || !dm.isAlive()) {
+                        msg(c, "Dummy spawn was REFUSED (added=" + added + ", present=" + present + ", alive=" + dm.isAlive() + "). Another mod is cancelling the entity - send me latest.log");
                         return 0;
                     }
-                    M.register(d.getUUID());
-                    M.down(d.getUUID());
-                    d.setHealth(2.0F);
-                    startRagdoll(d, null);
-                    msg(c, String.format("Spawned dummy #%d at %.1f %.1f %.1f (glowing). Right-Click hold = revive, G = shoulder, H = drag", d.getId(), d.getX(), d.getY(), d.getZ()));
+                    M.register(dm.getUUID());
+                    M.down(dm.getUUID());
+                    dm.setHealth(2.0F);
+                    startRagdoll(dm, null);
+                    msg(c, String.format("Spawned dummy #%d at %.1f %.1f %.1f (glowing). Right-Click hold = revive, G = shoulder, H = drag", dm.getId(), dm.getX(), dm.getY(), dm.getZ()));
                     return 1; })
                 .then(Commands.literal("clear").executes(c -> {
                     ServerPlayer p = c.getSource().getPlayerOrException();
                     int n = 0;
-                    for (ReviveDummy d : p.serverLevel().getEntities(ReviveMod.DUMMY.get(), x -> true)) { d.discard(); n++; }
+                    for (ReviveDummy x2 : p.serverLevel().getEntities(ReviveMod.DUMMY.get(), x -> true)) { x2.discard(); n++; }
                     msg(c, "Removed " + n + " dummies");
                     return 1; })))
             .then(Commands.literal("set")
