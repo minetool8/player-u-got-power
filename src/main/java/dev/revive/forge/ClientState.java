@@ -19,6 +19,6 @@ public final class ClientState {
 
     public static void reset() {
         downed = carried = carrying = reviving = recovering = false;
-        left = 0; total = 1; progress = 0f; downedSet.clear();
+        left = 0; total = 1; progress = 0f; downedSet.clear(); ClientRagdolls.clear();
     }
 }

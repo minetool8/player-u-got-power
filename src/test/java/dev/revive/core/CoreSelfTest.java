@@ -133,6 +133,48 @@ public final class CoreSelfTest {
         InjuryState j = new InjuryState(); j.load(i.damageArray(), i.severedMask());
         check(j.severedMask() == i.severedMask() && j.get(BodyPart.LEG_LEFT) == i.get(BodyPart.LEG_LEFT), "sync round-trip");
 
+        // 8. ragdoll
+        Ragdoll.World flat = (pp, r) -> { if (pp[1] - r < 0) { pp[1] = r; return 3; } return 0; };
+        Ragdoll rg = new Ragdoll(0, 0, 0, 30, 0.2, 0, 0.05);
+        for (int t = 0; t < 400; t++) rg.step(flat);
+        double[] prev = new double[33]; for (int q = 0; q < 33; q++) prev[q] = rg.get(q / 3, q % 3);
+        rg.step(flat);
+        double moved = 0, finite = 0;
+        for (int q = 0; q < 33; q++) { double cur = rg.get(q / 3, q % 3); moved = Math.max(moved, Math.abs(cur - prev[q])); if (Double.isNaN(cur) || Double.isInfinite(cur)) finite++; }
+        check(finite == 0, "ragdoll finite");
+        check(moved < 0.01, "ragdoll comes to rest (moved " + moved + ")");
+        for (int q = 0; q < Ragdoll.COUNT; q++) check(rg.get(q, 1) >= Ragdoll.radius(q) - 1e-6, "ragdoll particle above ground " + q);
+        double nl = Math.sqrt(Math.pow(rg.get(Ragdoll.N,0)-rg.get(Ragdoll.P,0),2)+Math.pow(rg.get(Ragdoll.N,1)-rg.get(Ragdoll.P,1),2)+Math.pow(rg.get(Ragdoll.N,2)-rg.get(Ragdoll.P,2),2));
+        check(Math.abs(nl - 0.75 * Ragdoll.K) < 0.02, "torso length kept (" + nl + ")");
+        double al = Math.sqrt(Math.pow(rg.get(Ragdoll.SL,0)-rg.get(Ragdoll.AL,0),2)+Math.pow(rg.get(Ragdoll.SL,1)-rg.get(Ragdoll.AL,1),2)+Math.pow(rg.get(Ragdoll.SL,2)-rg.get(Ragdoll.AL,2),2));
+        check(Math.abs(al - 0.625 * Ragdoll.K) < 0.02, "arm length kept (" + al + ")");
+        check(Math.hypot(rg.get(Ragdoll.P, 0), rg.get(Ragdoll.P, 2)) < 6, "ragdoll slide is bounded");
+
+        Ragdoll pg = new Ragdoll(0, 5, 0, 0, 0, 0, 0);
+        double nlen = 0.75 * Ragdoll.K;
+        for (int t = 0; t < 200; t++) {
+            pg.clearPins();
+            pg.setPin(Ragdoll.P, 0, 5 + 0.75 * Ragdoll.K, 0); pg.setPin(Ragdoll.N, 0, 5 + 1.5 * Ragdoll.K, 0);
+            pg.step(flat);
+        }
+        check(Math.abs(pg.get(Ragdoll.N, 1) - (5 + 1.5 * Ragdoll.K)) < 1e-6, "pin holds particle");
+        check(pg.get(Ragdoll.FL, 1) < pg.get(Ragdoll.P, 1), "pinned body dangles");
+
+        Ragdoll dg = new Ragdoll(0, 0, 0, 0, 0, 0, 0);
+        for (int t = 0; t < 200; t++) {
+            dg.clearPins();
+            dg.setPin(Ragdoll.AL, 0.05 * t + 0.25, 0.9, 0); dg.setPin(Ragdoll.AR, 0.05 * t - 0.25, 0.9, 0);
+            dg.step(flat);
+        }
+        check(dg.get(Ragdoll.P, 0) < 0.05 * 200 && dg.get(Ragdoll.P, 0) > 3, "dragged body follows behind the hands");
+        check(!Double.isNaN(dg.get(Ragdoll.H, 1)), "drag finite");
+
+        Ragdoll st = new Ragdoll(0, 0, 0, 90, 0, 0, 0);
+        float[] fl = new float[33]; st.toFloats(fl);
+        double[] cam = RagdollMath.camera(fl);
+        check(Math.abs(cam[3] - 90) < 1 && Math.abs(cam[4]) < 1 && Math.abs(cam[5]) < 1, "standing camera yaw/pitch/roll");
+        check(cam[1] > 1.4, "camera is at head height");
+
         // 7. fuzz: random operations must never violate invariants
         Random rnd = new Random(12345);
         m = mgr(6);

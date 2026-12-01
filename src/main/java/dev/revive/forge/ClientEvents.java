@@ -8,6 +8,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.Input;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import dev.revive.core.RagdollMath;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
@@ -26,11 +29,17 @@ public final class ClientEvents {
     static final ResourceLocation ICONS = new ResourceLocation("textures/gui/icons.png");
     static final KeyMapping CARRY_KEY = new KeyMapping("key.revive.carry", InputConstants.KEY_G, "key.categories.revive");
     static final KeyMapping DRAG_KEY = new KeyMapping("key.revive.drag", InputConstants.KEY_H, "key.categories.revive");
+    static final KeyMapping PING_KEY = new KeyMapping("key.revive.ping", InputConstants.KEY_Z, "key.categories.revive");
     static boolean holdSent;
+    static int hbTimer;
+    // head camera (position is only overridden for the duration of the frame)
+    static boolean camActive;
+    static double sx, sy, sz, sxo, syo, szo, sxl, syl, szl;
+    static float camYaw, camPitch, camRoll;
 
     @Mod.EventBusSubscriber(modid = ReviveMod.ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
     public static final class ModBus {
-        @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e) { e.register(CARRY_KEY); e.register(DRAG_KEY); }
+        @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e) { e.register(CARRY_KEY); e.register(DRAG_KEY); e.register(PING_KEY); }
         @SubscribeEvent public static void renderers(EntityRenderersEvent.RegisterRenderers e) { e.registerEntityRenderer(ReviveMod.DUMMY.get(), ReviveDummyRenderer::new); }
         @SubscribeEvent public static void overlays(RegisterGuiOverlaysEvent e) {
             e.registerAbove(VanillaGuiOverlay.HOTBAR.id(), "revive_hud", ClientEvents::renderHud);
@@ -48,13 +57,20 @@ public final class ClientEvents {
             if (ClientState.downed) {
                 p.setPose(Pose.SWIMMING);
                 p.setSprinting(false);
+                float hf = Mth.clamp(ClientState.left / (float) ClientState.total, 0f, 1f);
+                if (--hbTimer <= 0) {
+                    hbTimer = 12 + (int) (40 * hf);
+                    mc.level.playLocalSound(p.getX(), p.getY(), p.getZ(), SoundEvents.WARDEN_HEARTBEAT, SoundSource.PLAYERS, 0.8f, 1.0f, false);
+                }
                 if (ClientState.carried && mc.options.keyJump.isDown() && p.tickCount % 5 == 0)
                     ReviveNet.CH.sendToServer(new ReviveNet.ActionMsg(4, 0));
                 while (CARRY_KEY.consumeClick()) { }
                 while (DRAG_KEY.consumeClick()) { }
+                while (PING_KEY.consumeClick()) ReviveNet.CH.sendToServer(new ReviveNet.ActionMsg(6, 0));
                 return;
             }
             if (ClientState.carrying) p.setSprinting(false);
+            while (PING_KEY.consumeClick()) { }
             LivingEntity t = lookedAtDowned(mc);
             if (t != null && !ClientState.carrying && mc.options.keyUse.isDown()) {
                 ReviveNet.CH.sendToServer(new ReviveNet.ActionMsg(0, t.getId()));
@@ -92,8 +108,45 @@ public final class ClientEvents {
 
         @SubscribeEvent
         public static void renderPlayer(RenderPlayerEvent.Pre e) {
+            if (ClientRagdolls.has(e.getEntity().getUUID())) { e.setCanceled(true); return; } // RagdollRenderer draws it
             if (ClientState.downedSet.contains(e.getEntity().getUUID())) e.getEntity().setPose(Pose.SWIMMING);
         }
+
+        @SubscribeEvent
+        public static void levelStage(RenderLevelStageEvent e) { RagdollRenderer.render(e); }
+
+        /** Camera sits inside the ragdoll's head: swap the player's position for this frame only, restore right after. */
+        @SubscribeEvent
+        public static void renderTick(TickEvent.RenderTickEvent e) {
+            Minecraft mc = Minecraft.getInstance();
+            Player p = mc.player;
+            if (e.phase == TickEvent.Phase.START) {
+                camActive = false;
+                if (p == null || !ClientState.downed) return;
+                float[] pos = ClientRagdolls.current(p.getUUID());
+                if (pos == null) return;
+                double[] c = RagdollMath.camera(pos);
+                sx = p.getX(); sy = p.getY(); sz = p.getZ();
+                sxo = p.xo; syo = p.yo; szo = p.zo; sxl = p.xOld; syl = p.yOld; szl = p.zOld;
+                double ey = c[1] - p.getEyeHeight();
+                p.setPosRaw(c[0], ey, c[2]);
+                p.xo = p.xOld = c[0]; p.yo = p.yOld = ey; p.zo = p.zOld = c[2];
+                camYaw = (float) c[3]; camPitch = (float) c[4]; camRoll = (float) c[5];
+                camActive = true;
+            } else if (camActive && p != null) {
+                p.setPosRaw(sx, sy, sz);
+                p.xo = sxo; p.yo = syo; p.zo = szo; p.xOld = sxl; p.yOld = syl; p.zOld = szl;
+                camActive = false;
+            }
+        }
+
+        @SubscribeEvent
+        public static void cameraAngles(ViewportEvent.ComputeCameraAngles e) {
+            if (camActive) { e.setYaw(camYaw); e.setPitch(camPitch); e.setRoll(camRoll); }
+        }
+
+        @SubscribeEvent
+        public static void hand(RenderHandEvent e) { if (ClientState.downed) e.setCanceled(true); }
 
         @SubscribeEvent
         public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { ClientState.reset(); }

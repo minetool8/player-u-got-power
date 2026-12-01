@@ -16,6 +16,12 @@ public class ReviveDummyRenderer extends HumanoidMobRenderer<ReviveDummy, Humano
         super(ctx, new HumanoidModel<>(ctx.bakeLayer(ModelLayers.PLAYER)), 0.5f);
     }
 
+    @Override
+    public void render(ReviveDummy e, float yaw, float pt, PoseStack ps, net.minecraft.client.renderer.MultiBufferSource buf, int light) {
+        if (ClientRagdolls.has(e.getUUID())) return; // drawn by RagdollRenderer instead
+        super.render(e, yaw, pt, ps, buf, light);
+    }
+
     @Override public ResourceLocation getTextureLocation(ReviveDummy e) { return TEX; }
 
     @Override

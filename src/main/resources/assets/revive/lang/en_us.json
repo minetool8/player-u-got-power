@@ -1,6 +1,7 @@
 {
   "key.revive.carry": "Carry on shoulder / put down",
   "key.revive.drag": "Drag / put down",
+  "key.revive.ping": "Call for help (when downed)",
   "key.categories.revive": "Revive",
   "entity.revive.dummy": "Test Dummy"
 }

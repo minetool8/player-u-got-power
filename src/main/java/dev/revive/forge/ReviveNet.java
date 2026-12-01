@@ -23,6 +23,7 @@ public final class ReviveNet {
         CH.registerMessage(id++, StateMsg.class, StateMsg::enc, StateMsg::dec, StateMsg::handle);
         CH.registerMessage(id++, DownedSetMsg.class, DownedSetMsg::enc, DownedSetMsg::dec, DownedSetMsg::handle);
         CH.registerMessage(id++, ActionMsg.class, ActionMsg::enc, ActionMsg::dec, ActionMsg::handle);
+        CH.registerMessage(id++, RagdollMsg.class, RagdollMsg::enc, RagdollMsg::dec, RagdollMsg::handle);
     }
 
     /** Personal state, server -> the one player it concerns. */
@@ -64,7 +65,23 @@ public final class ReviveNet {
         }
     }
 
-    /** Player input, client -> server. 0 hold-revive, 1 release, 2 shoulder carry, 3 put down, 4 dismount, 5 drag. */
+    /** Ragdoll skeleton (11 particles x 3 floats), server -> trackers. */
+    public static final class RagdollMsg {
+        public final UUID id; public final boolean remove; public final float[] pos;
+        public RagdollMsg(UUID id, boolean remove, float[] pos) { this.id = id; this.remove = remove; this.pos = pos; }
+        void enc(FriendlyByteBuf b) { b.writeUUID(id); b.writeBoolean(remove); if (!remove) for (int i = 0; i < 33; i++) b.writeFloat(pos[i]); }
+        static RagdollMsg dec(FriendlyByteBuf b) {
+            UUID id = b.readUUID(); boolean rm = b.readBoolean(); float[] p = new float[33];
+            if (!rm) for (int i = 0; i < 33; i++) p[i] = b.readFloat();
+            return new RagdollMsg(id, rm, p);
+        }
+        static void handle(RagdollMsg m, Supplier<NetworkEvent.Context> c) {
+            c.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientRagdolls.onMsg(m)));
+            c.get().setPacketHandled(true);
+        }
+    }
+
+    /** Player input, client -> server. 0 hold-revive, 1 release, 2 shoulder carry, 3 put down, 4 dismount, 5 drag, 6 distress ping. */
     public static final class ActionMsg {
         public final int action, target;
         public ActionMsg(int action, int target) { this.action = action; this.target = target; }
@@ -93,6 +110,7 @@ public final class ReviveNet {
                     }
                     case 3 -> ReviveMod.MANAGER.stopCarry(id);
                     case 4 -> ReviveMod.MANAGER.dismount(id);
+                    case 6 -> ServerEvents.ping(p);
                     default -> { }
                 }
             });

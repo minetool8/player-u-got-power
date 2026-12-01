@@ -27,3 +27,10 @@
 - `/revive dummy` spawns a downed Steve NPC 2 blocks ahead; `/revive dummy clear` removes them. Punching a standing dummy to 0 HP also downs it.
 - Right-click hold = revive (20 s). G = carry on shoulder, H = drag. G or H again puts down.
 - Same ReviveManager rules apply (timer, zombie hits, carry slowdown).
+
+## Phase 4: ragdoll
+- Downing now starts a server-side Verlet ragdoll (11 particles, block collision, hit knock-back). Clients draw it with the player's own skin/model; remote players, the dummy and you all use the same system.
+- Camera sits inside the ragdoll head while downed (position swapped per frame only; roll/yaw/pitch from the head).
+- Shoulder carry (G) pins pelvis + neck on the carrier, limbs dangle. Drag (H) holds the wrists, body trails on the ground.
+- New: heartbeat sound that speeds up as the heart drains, Z = call for help (chat ping with coordinates), `/revive set downed|revive|penalty <seconds>`.
+- `/revive dummy` now spawns via the same path as /summon, glows, and reports in chat if another mod refuses the spawn.

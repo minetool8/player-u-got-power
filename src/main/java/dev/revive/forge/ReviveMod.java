@@ -22,7 +22,7 @@ public final class ReviveMod {
 
     public static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, ID);
     public static final RegistryObject<EntityType<ReviveDummy>> DUMMY = ENTITIES.register("dummy",
-            () -> EntityType.Builder.<ReviveDummy>of(ReviveDummy::new, MobCategory.MISC).sized(0.6f, 1.8f).clientTrackingRange(10).build("dummy"));
+            () -> EntityType.Builder.<ReviveDummy>of(ReviveDummy::new, MobCategory.MISC).sized(0.7f, 1.0f).clientTrackingRange(10).build("dummy"));
 
     public ReviveMod() {
         ReviveNet.init();

@@ -15,7 +15,11 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.logging.LogUtils;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobSpawnType;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -48,6 +52,10 @@ public final class ServerEvents {
     static final Set<UUID> dragging = new HashSet<>();
     static Set<UUID> lastDowned = new HashSet<>();
     static final Random RNG = new Random();
+    static final Map<UUID, Ragdoll> RAGDOLLS = new HashMap<>();
+    static final Map<UUID, Vec3> lastTp = new HashMap<>();
+    static final Map<UUID, Integer> lastPing = new HashMap<>();
+    static final org.slf4j.Logger LOG = LogUtils.getLogger();
 
     private static boolean downed(Entity e) { return e instanceof Player p && M.isDowned(p.getUUID()); }
     private static void bar(ServerPlayer p, String s) { p.displayClientMessage(Component.literal(s), true); }
@@ -76,6 +84,7 @@ public final class ServerEvents {
             le.stopUsingItem();
             le.stopRiding();
             if (le instanceof ServerPlayer p) bar(p, "You are DOWNED - wait for a teammate to revive you");
+            startRagdoll(le, e.getSource());
             return;
         }
         if (M.lifeState(id) == LifeState.DOWNED) M.kill(id);
@@ -188,7 +197,7 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void onStopped(ServerStoppedEvent e) {
-        M.reset(); holdSeen.clear(); lastPenalty.clear(); syncing.clear(); lastDowned = new HashSet<>();
+        M.reset(); RAGDOLLS.clear(); lastTp.clear(); lastPing.clear(); holdSeen.clear(); lastPenalty.clear(); syncing.clear(); lastDowned = new HashSet<>();
     }
 
     // ---------------- per-player tick: keep the downed pose ----------------
@@ -219,33 +228,12 @@ public final class ServerEvents {
                 boolean holding = now - holdSeen.getOrDefault(id, -100) <= 3;
                 M.updateRevive(id, holding, te == null ? 99 : p.distanceTo(te));
             }
-            // carried actor follows: shoulder = draped across carrier's shoulders, drag = lying behind on the ground
-            UUID cid = M.carrying(id);
-            if (cid != null) {
-                Entity ce = find(srv, cid);
-                if (ce != null) {
-                    double yaw = Math.toRadians(p.getYRot());
-                    Vec3 back = new Vec3(Math.sin(yaw), 0, -Math.cos(yaw));
-                    Vec3 right = new Vec3(-Math.cos(yaw), 0, -Math.sin(yaw));
-                    Vec3 pos = dragging.contains(id)
-                            ? p.position().add(back.scale(1.4))
-                            : p.position().add(back.scale(0.9)).add(right.scale(0.25)).add(0, 1.35, 0);
-                    ce.fallDistance = 0;
-                    if (ce instanceof ServerPlayer cp) {
-                        if (cp.position().distanceToSqr(pos) > 0.01) cp.connection.teleport(pos.x, pos.y, pos.z, p.getYRot(), 0f);
-                    } else {
-                        ce.setNoGravity(true);
-                        ce.moveTo(pos.x, pos.y, pos.z, p.getYRot(), 0f);
-                        ce.setDeltaMovement(Vec3.ZERO);
-                        if (ce instanceof LivingEntity l) { l.setYBodyRot(p.getYRot()); l.setYHeadRot(p.getYRot()); }
-                    }
-                }
-            }
             // speed modifier from injuries / carrying / downed
             if (now % 5 == 0) updateSpeed(p);
         }
 
         for (ReviveEvent ev : M.drainEvents()) handle(srv, ev);
+        tickRagdolls(srv, now);
 
         // sync personal state
         for (ServerPlayer p : srv.getPlayerList().getPlayers()) {
@@ -290,8 +278,6 @@ public final class ServerEvents {
             case CARRY_STARTED -> { if (sp != null) bar(sp, "Carrying - G / H to put down"); }
             case CARRY_ENDED -> {
                 dragging.remove(ev.subject());
-                Entity carried = ev.other() == null ? null : find(srv, ev.other());
-                if (carried != null && !(carried instanceof ServerPlayer)) carried.setNoGravity(false);
                 if (sp != null) bar(sp, "You put them down");
             }
             default -> { }
@@ -308,15 +294,119 @@ public final class ServerEvents {
         if (Math.abs(mod) > 1e-6) a.addTransientModifier(new AttributeModifier(SPEED_ID, "revive_speed", mod, AttributeModifier.Operation.MULTIPLY_TOTAL));
     }
 
+    private static void msg(CommandContext<CommandSourceStack> c, String text) {
+        c.getSource().sendSuccess(() -> Component.literal(text), false);
+    }
+
+    // ---------------- ragdoll (server-authoritative; clients only draw it) ----------------
+    static void startRagdoll(LivingEntity le, DamageSource src) {
+        UUID id = le.getUUID();
+        Vec3 v = le.getDeltaMovement();
+        Ragdoll r = new Ragdoll(le.getX(), le.getY(), le.getZ(), le.getYRot(), v.x, v.y, v.z);
+        double ix = (RNG.nextDouble() - 0.5) * 0.06, iy = 0.04, iz = (RNG.nextDouble() - 0.5) * 0.06;
+        if (src != null) {
+            Vec3 from = src.getSourcePosition();
+            if (from == null && src.getEntity() != null) from = src.getEntity().position();
+            if (from != null) {
+                Vec3 d = le.position().subtract(from);
+                d = new Vec3(d.x, 0, d.z);
+                if (d.lengthSqr() > 1e-4) { d = d.normalize().scale(0.35); ix += d.x; iz += d.z; iy += 0.22; }
+            }
+        }
+        r.impulse(ix, iy, iz);
+        RAGDOLLS.put(id, r);
+        le.setNoGravity(true);
+        sendRagdoll(le, r, false);
+    }
+
+    private static void sendRagdoll(Entity ent, Ragdoll r, boolean remove) {
+        float[] f = new float[Ragdoll.COUNT * 3];
+        r.toFloats(f);
+        ReviveNet.RagdollMsg m = new ReviveNet.RagdollMsg(ent.getUUID(), remove, f);
+        if (ent instanceof ServerPlayer) ReviveNet.CH.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> ent), m);
+        else ReviveNet.CH.send(PacketDistributor.TRACKING_ENTITY.with(() -> ent), m);
+    }
+
+    /** Shoulder carry: pelvis behind / neck in front of the carrier's shoulders (limbs dangle). Drag: wrists held behind the carrier. */
+    private static void pinTo(Ragdoll r, Entity c, boolean drag) {
+        double yaw = Math.toRadians(c.getYRot());
+        double fx = -Math.sin(yaw), fz = Math.cos(yaw), lx = Math.cos(yaw), lz = Math.sin(yaw);
+        double bx = c.getX(), by = c.getY(), bz = c.getZ();
+        if (!drag) {
+            r.setPin(Ragdoll.P, bx - fx * 0.2, by + 1.45, bz - fz * 0.2);
+            r.setPin(Ragdoll.N, bx + fx * 0.5, by + 1.38, bz + fz * 0.5);
+        } else {
+            double hx = bx - fx * 0.4, hz = bz - fz * 0.4;
+            r.setPin(Ragdoll.AL, hx + lx * 0.25, by + 0.9, hz + lz * 0.25);
+            r.setPin(Ragdoll.AR, hx - lx * 0.25, by + 0.9, hz - lz * 0.25);
+        }
+    }
+
+    private static void tickRagdolls(MinecraftServer srv, int now) {
+        for (Iterator<Map.Entry<UUID, Ragdoll>> it = RAGDOLLS.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<UUID, Ragdoll> en = it.next();
+            UUID id = en.getKey();
+            Ragdoll r = en.getValue();
+            Entity ent = find(srv, id);
+            boolean downed = M.isDowned(id);
+            if (!downed || (ent != null && !ent.isAlive())) {
+                finishRagdoll(ent, r, id, M.lifeState(id) == LifeState.NORMAL);
+                it.remove();
+                continue;
+            }
+            if (ent == null) continue; // offline player: keep the pose, resume on login
+            r.clearPins();
+            UUID cid = M.carriedBy(id);
+            if (cid != null) { Entity c = find(srv, cid); if (c != null) pinTo(r, c, dragging.contains(cid)); }
+            r.step(new LevelWorld(ent.level()));
+            boolean player = ent instanceof ServerPlayer;
+            double px = r.get(Ragdoll.P, 0), py = r.get(Ragdoll.P, 1), pz = r.get(Ragdoll.P, 2);
+            ent.setPos(px, py - (player ? 0.3 : 0.5), pz);
+            ent.setDeltaMovement(Vec3.ZERO);
+            ent.fallDistance = 0;
+            ent.setNoGravity(true);
+            if (ent instanceof ServerPlayer sp && now % 10 == 0) { // keep the client's own entity roughly in sync
+                Vec3 last = lastTp.get(id);
+                if (last == null || last.distanceToSqr(px, py, pz) > 0.36) {
+                    sp.connection.teleport(ent.getX(), ent.getY(), ent.getZ(), sp.getYRot(), sp.getXRot());
+                    lastTp.put(id, new Vec3(px, py, pz));
+                }
+            }
+            if (now % 2 == 0) sendRagdoll(ent, r, false);
+        }
+    }
+
+    private static void finishRagdoll(Entity ent, Ragdoll r, UUID id, boolean stand) {
+        lastTp.remove(id);
+        if (ent == null) return;
+        ent.setNoGravity(false);
+        if (stand && ent.isAlive()) {
+            ent.setPos(r.get(Ragdoll.P, 0), r.lowestY() + 0.02, r.get(Ragdoll.P, 2));
+            ent.setDeltaMovement(Vec3.ZERO);
+            if (ent instanceof ServerPlayer sp) sp.connection.teleport(ent.getX(), ent.getY(), ent.getZ(), sp.getYRot(), sp.getXRot());
+        }
+        sendRagdoll(ent, r, true);
+    }
+
+    static void ping(ServerPlayer p) {
+        UUID id = p.getUUID();
+        if (!M.isDowned(id)) return;
+        int now = p.getServer().getTickCount();
+        if (now - lastPing.getOrDefault(id, -1000) < 100) return;
+        lastPing.put(id, now);
+        Component m = Component.literal("[Revive] " + p.getName().getString() + " is DOWN at " + (int) p.getX() + ", " + (int) p.getY() + ", " + (int) p.getZ());
+        for (ServerPlayer o : p.getServer().getPlayerList().getPlayers()) o.sendSystemMessage(m);
+    }
+
     // ---------------- test commands (no permission needed in this test build) ----------------
     @SubscribeEvent
     public static void onCommands(RegisterCommandsEvent e) {
-        CommandDispatcher<CommandSourceStack> dispatcher = e.getDispatcher();
-        dispatcher.register(Commands.literal("revive")
+        CommandDispatcher<CommandSourceStack> d = e.getDispatcher();
+        d.register(Commands.literal("revive")
             .then(Commands.literal("down").executes(c -> {
                 ServerPlayer p = c.getSource().getPlayerOrException();
                 M.register(p.getUUID());
-                if (M.down(p.getUUID())) { p.setHealth(2.0F); bar(p, "You are DOWNED (debug)"); }
+                if (M.down(p.getUUID())) { p.setHealth(2.0F); bar(p, "You are DOWNED (debug)"); startRagdoll(p, null); }
                 return 1; }))
             .then(Commands.literal("up").executes(c -> {
                 ServerPlayer p = c.getSource().getPlayerOrException();
@@ -336,24 +426,43 @@ public final class ServerEvents {
                     ServerPlayer p = c.getSource().getPlayerOrException();
                     ServerLevel lvl = p.serverLevel();
                     ReviveDummy d = ReviveMod.DUMMY.get().create(lvl);
-                    if (d == null) return 0;
-                    Vec3 pos = p.position().add(p.getLookAngle().multiply(2, 0, 2));
+                    if (d == null) { msg(c, "Dummy FAILED: EntityType.create returned null"); return 0; }
+                    Vec3 look = p.getLookAngle();
+                    Vec3 pos = p.position().add(look.x * 2.5, 0, look.z * 2.5);
                     d.moveTo(pos.x, pos.y, pos.z, p.getYRot() + 180f, 0f);
                     d.setCustomName(Component.literal("Test Dummy"));
                     d.setCustomNameVisible(true);
-                    lvl.addFreshEntity(d);
+                    d.setGlowingTag(true);
+                    d.finalizeSpawn(lvl, lvl.getCurrentDifficultyAt(d.blockPosition()), MobSpawnType.COMMAND, null, null);
+                    boolean added = lvl.addFreshEntityWithPassengers(d);
+                    boolean present = lvl.getEntity(d.getUUID()) != null;
+                    LOG.info("[revive] dummy spawn: added={} present={} alive={} id={} pos={}", added, present, d.isAlive(), d.getId(), d.position());
+                    if (!added || !present || !d.isAlive()) {
+                        msg(c, "Dummy spawn was REFUSED (added=" + added + ", present=" + present + ", alive=" + d.isAlive() + "). Another mod is cancelling the entity - send me latest.log");
+                        return 0;
+                    }
                     M.register(d.getUUID());
                     M.down(d.getUUID());
                     d.setHealth(2.0F);
-                    c.getSource().sendSuccess(() -> Component.literal("Spawned a downed dummy. Hold Right-Click to revive, G = shoulder carry, H = drag"), false);
+                    startRagdoll(d, null);
+                    msg(c, String.format("Spawned dummy #%d at %.1f %.1f %.1f (glowing). Right-Click hold = revive, G = shoulder, H = drag", d.getId(), d.getX(), d.getY(), d.getZ()));
                     return 1; })
                 .then(Commands.literal("clear").executes(c -> {
                     ServerPlayer p = c.getSource().getPlayerOrException();
                     int n = 0;
                     for (ReviveDummy d : p.serverLevel().getEntities(ReviveMod.DUMMY.get(), x -> true)) { d.discard(); n++; }
-                    int cnt = n;
-                    c.getSource().sendSuccess(() -> Component.literal("Removed " + cnt + " dummies"), false);
+                    msg(c, "Removed " + n + " dummies");
                     return 1; })))
+            .then(Commands.literal("set")
+                .then(Commands.literal("downed").then(Commands.argument("seconds", IntegerArgumentType.integer(5, 3600)).executes(c -> {
+                    ReviveMod.CONFIG.downedSeconds = IntegerArgumentType.getInteger(c, "seconds");
+                    msg(c, "Downed timer = " + ReviveMod.CONFIG.downedSeconds + "s (applies to the next time someone goes down)"); return 1; })))
+                .then(Commands.literal("revive").then(Commands.argument("seconds", IntegerArgumentType.integer(1, 120)).executes(c -> {
+                    ReviveMod.CONFIG.reviveSeconds = IntegerArgumentType.getInteger(c, "seconds");
+                    msg(c, "Revive hold time = " + ReviveMod.CONFIG.reviveSeconds + "s"); return 1; })))
+                .then(Commands.literal("penalty").then(Commands.argument("seconds", IntegerArgumentType.integer(0, 120)).executes(c -> {
+                    ReviveMod.CONFIG.zombieHitPenaltySeconds = IntegerArgumentType.getInteger(c, "seconds");
+                    msg(c, "Mob hit penalty = " + ReviveMod.CONFIG.zombieHitPenaltySeconds + "s"); return 1; }))))
             .then(Commands.literal("status").executes(c -> {
                 ServerPlayer p = c.getSource().getPlayerOrException();
                 String s = "state=" + M.lifeState(p.getUUID()) + " left=" + M.downedTicksLeft(p.getUUID()) / 20 + "s speed=" + M.speedMultiplier(p.getUUID());
