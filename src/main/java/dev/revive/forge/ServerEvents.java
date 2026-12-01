@@ -54,6 +54,7 @@ public final class ServerEvents {
     static final Set<UUID> syncing = new HashSet<>();
     static final Set<UUID> dragging = new HashSet<>();
     static Set<UUID> lastDowned = new HashSet<>();
+    static Set<UUID> lastPull = new HashSet<>();
     static final Random RNG = new Random();
     static final Map<UUID, Ragdoll> RAGDOLLS = new HashMap<>();
     static final Map<UUID, Vec3> lastTp = new HashMap<>();
@@ -156,6 +157,7 @@ public final class ServerEvents {
         } else {
             inj.damage(lateral < 0 ? BodyPart.LEG_LEFT : BodyPart.LEG_RIGHT, part);
         }
+        PgBridge.syncInjuries(p, inj); // show the wound on the real voxel body (and so on the ragdoll)
     }
 
     // ---------------- block downed actions ----------------
@@ -177,6 +179,7 @@ public final class ServerEvents {
         M.setOnline(p.getUUID(), true);
         if (M.lifeState(p.getUUID()) == LifeState.DEAD) M.respawn(p.getUUID());
         ReviveNet.CH.send(PacketDistributor.PLAYER.with(() -> p), new ReviveNet.DownedSetMsg(M.downedIds()));
+        ReviveNet.CH.send(PacketDistributor.PLAYER.with(() -> p), new ReviveNet.PullSetMsg(lastPull));
     }
 
     @SubscribeEvent
@@ -200,7 +203,7 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void onStopped(ServerStoppedEvent e) {
-        M.reset(); RAGDOLLS.clear(); lastTp.clear(); lastPing.clear(); holdSeen.clear(); lastPenalty.clear(); syncing.clear(); lastDowned = new HashSet<>();
+        M.reset(); RAGDOLLS.clear(); PgDowned.CORPSE.clear(); lastTp.clear(); lastPing.clear(); holdSeen.clear(); lastPenalty.clear(); syncing.clear(); lastDowned = new HashSet<>(); lastPull = new HashSet<>();
     }
 
     // ---------------- per-player tick: keep the downed pose ----------------
@@ -261,13 +264,23 @@ public final class ServerEvents {
             lastDowned = new HashSet<>(cur);
             ReviveNet.CH.send(PacketDistributor.ALL.noArg(), new ReviveNet.DownedSetMsg(cur));
         }
+        // broadcast who is pulling someone by the wrists (clients animate their arms)
+        Set<UUID> pull = new HashSet<>();
+        for (UUID cid : dragging) if (M.isCarrying(cid)) pull.add(cid);
+        if (!pull.equals(lastPull)) {
+            lastPull = new HashSet<>(pull);
+            ReviveNet.CH.send(PacketDistributor.ALL.noArg(), new ReviveNet.PullSetMsg(pull));
+        }
     }
 
     private static void handle(MinecraftServer srv, ReviveEvent ev) {
         Entity ent = find(srv, ev.subject());
         ServerPlayer sp = ent instanceof ServerPlayer x ? x : null;
         switch (ev.type()) {
-            case DIED -> { if (ent instanceof LivingEntity le && le.isAlive()) le.kill(); }
+            case DIED -> {
+                PgDowned.beforeDeath(srv, ev.subject()); // drop our downed ragdoll so Pixel Gore's own death corpse is the only one
+                if (ent instanceof LivingEntity le && le.isAlive()) le.kill();
+            }
             case REVIVED -> {
                 if (!(ent instanceof LivingEntity le)) return;
                 le.setHealth((float) Math.max(1.0, le.getMaxHealth() * ReviveMod.CONFIG.reviveHealthFraction));
@@ -304,6 +317,7 @@ public final class ServerEvents {
     // ---------------- ragdoll (server-authoritative; clients only draw it) ----------------
     static void startRagdoll(LivingEntity le, DamageSource src) {
         UUID id = le.getUUID();
+        if (PgDowned.start(le, src)) return; // real Pixel Gore ragdoll (with the body's injuries); falls back to the built-in one below
         Vec3 v = le.getDeltaMovement();
         Ragdoll r = new Ragdoll(le.getX(), le.getY(), le.getZ(), le.getYRot(), v.x, v.y, v.z);
         double ix = (RNG.nextDouble() - 0.5) * 0.06, iy = 0.04, iz = (RNG.nextDouble() - 0.5) * 0.06;
@@ -346,6 +360,7 @@ public final class ServerEvents {
     }
 
     private static void tickRagdolls(MinecraftServer srv, int now) {
+        PgDowned.tick(srv, now);
         for (Iterator<Map.Entry<UUID, Ragdoll>> it = RAGDOLLS.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<UUID, Ragdoll> en = it.next();
             UUID id = en.getKey();
@@ -452,6 +467,8 @@ public final class ServerEvents {
                 M.register(p.getUUID());
                 InjuryState i = M.injury(p.getUUID());
                 i.damage(BodyPart.LEG_LEFT, 0.7f); i.damage(BodyPart.LEG_RIGHT, 0.5f);
+                i.damageFace(-1f, 0.6f); i.sever(BodyPart.HAND_RIGHT);
+                PgBridge.syncInjuries(p, i);
                 c.getSource().sendSuccess(() -> Component.literal("Legs injured: you should be slower"), false);
                 return 1; }))
             .then(Commands.literal("heal").executes(c -> {

@@ -34,3 +34,36 @@
 - Shoulder carry (G) pins pelvis + neck on the carrier, limbs dangle. Drag (H) holds the wrists, body trails on the ground.
 - New: heartbeat sound that speeds up as the heart drains, Z = call for help (chat ping with coordinates), `/revive set downed|revive|penalty <seconds>`.
 - `/revive dummy` now spawns via the same path as /summon, glows, and reports in chat if another mod refuses the spawn.
+
+
+## Phase 5 (this build) - UNVERIFIED in game, needs testing
+
+### 1. Pulling by the wrists (H) animates the puller's arms - works with Fresh Animations
+* The server tells every client who is pulling. On a client with Entity Model Features installed (Fresh Animations uses it) Revive registers an
+  EMF animation hook (`EmfCompat`). EMF calls it AFTER the resource pack's animation, so Fresh Animations keeps driving legs/body/head and only
+  the two arms are overridden (blended in/out with a smoothstep). The sleeves follow the arms.
+* The grip points are the same on server and client (`CarryPose.dragHand`): the dragged body's wrists are pinned exactly there, and the puller's
+  arm IK (`ArmIk`) points the arms at them. Both are unit tested.
+* Without EMF the vanilla model is not touched (no hook point without a mixin).
+
+### 2. Pixel Gore's own ragdoll + visible injuries
+* When someone is downed, Revive spawns a real Pixel Gore `CorpseEntity` built from the entity's CURRENT voxel body, so every hole and missing
+  limb is on the ragdoll. Revive's gameplay injuries (face/arm/hand/leg/foot/torso damage, severed limbs) are carved into that voxel body first
+  (`PgBridge.syncInjuries`, idempotent), and also whenever a hit lands, so wounds show on the standing body too.
+* Everything is reached by reflection (`PgBridge`): no compile dependency on Pixel Gore. If Pixel Gore is missing or its classes differ, Revive
+  logs it and uses its built-in ragdoll instead.
+* The camera sits in the Pixel Gore ragdoll's head. When the timer runs out Revive removes its ragdoll right before the player dies, so Pixel Gore's
+  own death corpse is the only body (there may be a small pop as it re-spawns).
+* `/revive injure` now also gives a face wound and a severed hand so you can see it.
+
+### 3. Carry = shoulder-sit on the carrier's back (G)
+Torso, arms and legs of the Pixel Gore ragdoll are pinned each tick (`CarryPose.carry`):
+* hips sit on the carrier's upper back, leaning back slightly, facing the same way as the carrier;
+* hands rest on the carrier's shoulders;
+* legs hang down over the carrier's chest on both sides;
+* the HEAD is not pinned: it stays a physical ragdoll part, jointed to the torso (it flops but cannot detach).
+
+Tuning constants are at the top of `core/CarryPose.java` (HIP_UP, HIP_BACK, LEAN_DEG, HAND_*, LEG_*).
+
+### Build note
+`libs/` holds the EMF 3.3.12 and ETF 7.2.7 jars used ONLY at compile time (`compileOnly`). Commit them to your repo.

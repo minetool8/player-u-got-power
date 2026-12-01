@@ -17,8 +17,12 @@ public final class ClientState {
 
     static void onDownedSet(List<UUID> ids) { downedSet.clear(); downedSet.addAll(ids); }
 
+    /** players currently pulling someone by the wrists */
+    public static final Set<UUID> pullers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    static void onPullSet(List<UUID> ids) { pullers.clear(); pullers.addAll(ids); }
+
     public static void reset() {
         downed = carried = carrying = reviving = recovering = false;
-        left = 0; total = 1; progress = 0f; downedSet.clear(); ClientRagdolls.clear();
+        left = 0; total = 1; progress = 0f; downedSet.clear(); pullers.clear(); ClientRagdolls.clear();
     }
 }

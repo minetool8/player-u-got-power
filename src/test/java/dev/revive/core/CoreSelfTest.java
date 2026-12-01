@@ -201,6 +201,60 @@ public final class CoreSelfTest {
             m.drainEvents();
         }
         check(true, "fuzz 300k ops");
-        System.out.println("ALL OK (" + passed + " checks)");
+        
+        // 8. carry / drag poses for the Pixel Gore ragdoll + arm IK
+        for (double yaw : new double[]{0, 37, 90, 180, -120}) {
+            double[] f = CarryPose.forward(yaw), r = CarryPose.right(yaw);
+            double cx = 10.5, cy = 64, cz = -3.25;
+            CarryPose.T[] p = CarryPose.carry(cx, cy, cz, yaw);
+            double[][] hipC = {p[CarryPose.TORSO].apply(0, -0.25, 0)};
+            double[] rel = {hipC[0][0] - cx, hipC[0][1] - cy, hipC[0][2] - cz};
+            check(Math.abs(rel[1] - 1.34) < 1e-9 && Math.abs(CarryPose.dot(rel, f) + 0.27) < 1e-9 && Math.abs(CarryPose.dot(rel, r)) < 1e-9, "carry: hips sit on the upper back (yaw " + yaw + ")");
+            double[] up = p[CarryPose.TORSO].up();
+            check(up[1] > 0.97 && CarryPose.dot(up, f) < 0, "carry: torso upright, leaning slightly back");
+            check(CarryPose.dot(p[CarryPose.TORSO].front(), f) > 0.97, "carry: rider faces the carrier's facing");
+            for (int side = 0; side < 2; side++) {
+                double sx = side == 0 ? 1 : -1;
+                int arm = side == 0 ? CarryPose.ARM_R : CarryPose.ARM_L, leg = side == 0 ? CarryPose.LEG_R : CarryPose.LEG_L;
+                double[] sj = p[CarryPose.TORSO].apply(sx * 0.375, 0.5, 0), sa = p[arm].apply(sx * 0.375, 0.5, 0);
+                double[] hj = p[CarryPose.TORSO].apply(sx * 0.125, -0.25, 0), hl = p[leg].apply(sx * 0.125, -0.25, 0);
+                check(CarryPose.dot(CarryPose.sub(sj, sa), CarryPose.sub(sj, sa)) < 1e-18, "carry: shoulder joint shared");
+                check(CarryPose.dot(CarryPose.sub(hj, hl), CarryPose.sub(hj, hl)) < 1e-18, "carry: hip joint shared");
+                double[] hand = p[arm].apply(sx * 0.375, -0.25, 0);
+                double[] hr = {hand[0] - cx, hand[1] - cy, hand[2] - cz};
+                check(hr[1] > 1.30 && hr[1] < 1.60 && Math.abs(CarryPose.dot(hr, r) - sx * 0.30) < 0.12 && Math.abs(CarryPose.dot(hr, f)) < 0.2, "carry: hand rests on the carrier's shoulder");
+                double[] foot = p[leg].apply(sx * 0.125, -1.0, 0);
+                double[] fr = {foot[0] - cx, foot[1] - cy, foot[2] - cz};
+                check(fr[1] > 0.55 && fr[1] < 1.0 && CarryPose.dot(fr, f) > 0.05 && Math.abs(CarryPose.dot(fr, r)) > 0.25, "carry: legs hang over the chest, outside the arms");
+                check(Math.abs(Math.sqrt(CarryPose.dot(p[leg].up(), p[leg].up())) - 1) < 1e-9, "carry: leg basis normalised");
+            }
+            double qn = 0; for (int k = 0; k < 4; k++) qn += p[CarryPose.TORSO].q[k] * p[CarryPose.TORSO].q[k];
+            check(Math.abs(qn - 1) < 1e-9 && p[CarryPose.HEAD] == null, "carry: unit quaternion, head left free");
+            // drag
+            double[] hl = CarryPose.dragHand(cx, cy, cz, yaw, false), hr2 = CarryPose.dragHand(cx, cy, cz, yaw, true);
+            double[] d = {hr2[0] - hl[0], hr2[1] - hl[1], hr2[2] - hl[2]};
+            check(Math.abs(CarryPose.dot(d, r) - 0.54) < 1e-9 && Math.abs(CarryPose.dot(CarryPose.sub(hl, new double[]{cx, cy, cz}), f) + 0.42) < 1e-9, "drag: hands behind the puller, shoulder width apart");
+            double[] shoulderBody = {hl[0] - f[0] * 0.5, hl[1] - 0.1, hl[2] - f[2] * 0.5};
+            CarryPose.T da = CarryPose.dragArm(true, hr2, shoulderBody, f);
+            double[] tip = da.apply(0.375, -0.25, 0);
+            check(Math.abs(tip[0] - hr2[0]) < 1e-9 && Math.abs(tip[1] - hr2[1]) < 1e-9 && Math.abs(tip[2] - hr2[2]) < 1e-9, "drag: wrist is exactly in the puller's hand");
+            // arm IK: puller reaches back-and-down to the hand points
+            for (boolean left : new boolean[]{true, false}) {
+                double[] sh = ArmIk.shoulder(cx, cy, cz, yaw, left), tg = CarryPose.dragHand(cx, cy, cz, yaw, !left);
+                float[] ang = ArmIk.solve(sh, tg, yaw, left);
+                double[] dir = ArmIk.tipDirection(ang[0], ang[1], ang[2]);
+                double y = Math.toRadians(yaw);
+                double[] lv = {Math.cos(y), 0, Math.sin(y)}, fv = {-Math.sin(y), 0, Math.cos(y)};
+                double dx = tg[0] - sh[0], dy = tg[1] - sh[1], dz = tg[2] - sh[2], l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                double[] want = {(dx * lv[0] + dz * lv[2]) / l, -dy / l, -(dx * fv[0] + dz * fv[2]) / l};
+                check(Math.abs(dir[0] - want[0]) < 1e-5 && Math.abs(dir[1] - want[1]) < 1e-5 && Math.abs(dir[2] - want[2]) < 1e-5, "ik: arm points at the wrist (yaw " + yaw + ")");
+                check(l > 0.45 && l < 0.80, "ik: wrist is within arm reach (" + l + ")");
+            }
+        }
+        float[] straight = ArmIk.solve(new double[]{0, 1.375, 0}, new double[]{0, 0.375, 0}, 0, true);
+        check(Math.abs(straight[0]) < 1e-6 && Math.abs(straight[2]) < 1e-6, "ik: target straight down = rest pose");
+        float[] fwd = ArmIk.solve(new double[]{0, 1.375, 0}, new double[]{0, 1.375, 0.75}, 0, false);
+        check(Math.abs(fwd[0] + Math.PI / 2) < 1e-5, "ik: target straight ahead = arm raised forward (xRot -90)");
+System.out.println("ALL OK (" + passed + " checks)");
     }
 }

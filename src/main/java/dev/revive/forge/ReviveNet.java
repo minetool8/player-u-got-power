@@ -24,6 +24,7 @@ public final class ReviveNet {
         CH.registerMessage(id++, DownedSetMsg.class, DownedSetMsg::enc, DownedSetMsg::dec, DownedSetMsg::handle);
         CH.registerMessage(id++, ActionMsg.class, ActionMsg::enc, ActionMsg::dec, ActionMsg::handle);
         CH.registerMessage(id++, RagdollMsg.class, RagdollMsg::enc, RagdollMsg::dec, RagdollMsg::handle);
+        CH.registerMessage(id++, PullSetMsg.class, PullSetMsg::enc, PullSetMsg::dec, PullSetMsg::handle);
     }
 
     /** Personal state, server -> the one player it concerns. */
@@ -65,7 +66,23 @@ public final class ReviveNet {
         }
     }
 
-    /** Ragdoll skeleton (11 particles x 3 floats), server -> trackers. */
+    /** Who is currently pulling a downed player by the wrists (their arms are animated toward the wrists on every client). */
+    public static final class PullSetMsg {
+        public final List<UUID> ids;
+        public PullSetMsg(Collection<UUID> ids) { this.ids = new ArrayList<>(ids); }
+        void enc(FriendlyByteBuf b) { b.writeVarInt(ids.size()); for (UUID u : ids) b.writeUUID(u); }
+        static PullSetMsg dec(FriendlyByteBuf b) {
+            int n = b.readVarInt(); List<UUID> l = new ArrayList<>();
+            for (int i = 0; i < n; i++) l.add(b.readUUID());
+            return new PullSetMsg(l);
+        }
+        static void handle(PullSetMsg m, Supplier<NetworkEvent.Context> c) {
+            c.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientState.onPullSet(m.ids)));
+            c.get().setPacketHandled(true);
+        }
+    }
+
+    /** Ragdoll skeleton (11 particles x 3 floats), server -> trackers. A NaN in slot 0 marks a Pixel Gore ragdoll instead. */
     public static final class RagdollMsg {
         public final UUID id; public final boolean remove; public final float[] pos;
         public RagdollMsg(UUID id, boolean remove, float[] pos) { this.id = id; this.remove = remove; this.pos = pos; }

@@ -26,6 +26,8 @@ repositories { }
 
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.3.0'
+    // Compile-time only: EMF's animation hook (Fresh Animations support). Not bundled; used only when EMF is installed.
+    compileOnly files('libs/entity_model_features-3_3_12-1_20_1-forge.jar', 'libs/entity_texture_features-7_2_7-1_20_1-forge.jar')
 }
 
 tasks.named('jar') { finalizedBy 'reobfJar' }

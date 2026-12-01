@@ -8,8 +8,13 @@ public final class ClientRagdolls {
     private static final class R { float[] from = new float[33], to = new float[33]; long t0; }
     private static final Map<UUID, R> MAP = new ConcurrentHashMap<>();
 
+    /** entities whose body is a Pixel Gore ragdoll (we only hide the normal model and take the camera from the corpse head) */
+    private static final Set<UUID> PG = ConcurrentHashMap.newKeySet();
+    public static boolean isPg(UUID id) { return PG.contains(id); }
+
     static void onMsg(ReviveNet.RagdollMsg m) {
-        if (m.remove) { MAP.remove(m.id); return; }
+        if (m.remove) { MAP.remove(m.id); PG.remove(m.id); return; }
+        if (Float.isNaN(m.pos[0])) { PG.add(m.id); return; }
         R r = MAP.get(m.id);
         if (r == null) { r = new R(); r.from = m.pos.clone(); MAP.put(m.id, r); }
         else r.from = current(m.id);
@@ -17,10 +22,10 @@ public final class ClientRagdolls {
         r.t0 = System.nanoTime();
     }
 
-    public static boolean has(UUID id) { return MAP.containsKey(id); }
+    public static boolean has(UUID id) { return MAP.containsKey(id) || PG.contains(id); }
     public static boolean isEmpty() { return MAP.isEmpty(); }
     public static Set<UUID> ids() { return new HashSet<>(MAP.keySet()); }
-    public static void clear() { MAP.clear(); }
+    public static void clear() { MAP.clear(); PG.clear(); }
 
     public static float[] current(UUID id) {
         R r = MAP.get(id);

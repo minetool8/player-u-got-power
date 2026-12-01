@@ -39,6 +39,10 @@ public final class ClientEvents {
 
     @Mod.EventBusSubscriber(modid = ReviveMod.ID, bus = Mod.EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
     public static final class ModBus {
+        @SubscribeEvent public static void clientSetup(net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent e) {
+            // Fresh Animations / any EMF resource pack: pose the puller's arms after EMF has animated the model
+            if (net.minecraftforge.fml.ModList.get().isLoaded("entity_model_features")) EmfCompat.register();
+        }
         @SubscribeEvent public static void keys(RegisterKeyMappingsEvent e) { e.register(CARRY_KEY); e.register(DRAG_KEY); e.register(PING_KEY); }
         @SubscribeEvent public static void renderers(EntityRenderersEvent.RegisterRenderers e) { e.registerEntityRenderer(ReviveMod.DUMMY.get(), ReviveDummyRenderer::new); }
         @SubscribeEvent public static void overlays(RegisterGuiOverlaysEvent e) {
@@ -123,9 +127,15 @@ public final class ClientEvents {
             if (e.phase == TickEvent.Phase.START) {
                 camActive = false;
                 if (p == null || !ClientState.downed) return;
-                float[] pos = ClientRagdolls.current(p.getUUID());
-                if (pos == null) return;
-                double[] c = RagdollMath.camera(pos);
+                double[] c;
+                if (ClientRagdolls.isPg(p.getUUID())) {
+                    c = PgBridge.headCamera(mc.level.entitiesForRendering(), p.getUUID(), e.renderTickTime);
+                    if (c == null) return;
+                } else {
+                    float[] pos = ClientRagdolls.current(p.getUUID());
+                    if (pos == null) return;
+                    c = RagdollMath.camera(pos);
+                }
                 sx = p.getX(); sy = p.getY(); sz = p.getZ();
                 sxo = p.xo; syo = p.yo; szo = p.zo; sxl = p.xOld; syl = p.yOld; szl = p.zOld;
                 double ey = c[1] - p.getEyeHeight();
