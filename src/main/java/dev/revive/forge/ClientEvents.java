@@ -68,9 +68,9 @@ public final class ClientEvents {
                     Player cp = carrier == null ? null : mc.level.getPlayerByUUID(carrier);
                     if (cp != null) {
                         float rel = Mth.wrapDegrees(p.getYRot() - cp.yBodyRot);
-                        if (Math.abs(rel) > 100f) { p.setYRot(cp.yBodyRot + Math.signum(rel) * 100f); p.yRotO = p.getYRot(); }
+                        if (Math.abs(rel) > 80f) { p.setYRot(cp.yBodyRot + Math.signum(rel) * 80f); p.yRotO = p.getYRot(); }
                     }
-                    p.setXRot(Mth.clamp(p.getXRot(), -60f, 60f));
+                    p.setXRot(Mth.clamp(p.getXRot(), -40f, 40f));
                 }
                 float hf = Mth.clamp(ClientState.left / (float) ClientState.total, 0f, 1f);
                 if (--hbTimer <= 0) {

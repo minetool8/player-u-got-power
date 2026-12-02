@@ -18,11 +18,13 @@ public final class CarryPose {
     public static int ARM_STYLE = 1;
 
     // ---- piggyback geometry (blocks, from the carrier's feet; f = carrier forward, r = carrier right) ----
-    public static final double HIP_UP = 0.90;        // rider's hip height: sits on the carrier's lower back
-    public static final double HIP_BACK = 0.25;      // rider torso centre this far behind the carrier's centre (back plane is at 0.125, torso is 0.25 thick)
-    public static final double LEAN_DEG = 4.0;       // rider leans back a little (keeps the heads apart)
-    static final double LEG_SIDE = 0.60, LEG_FWD = 0.64, LEG_DOWN = 0.48;   // thigh direction: out, forward and down around the carrier's sides
-    static final double HEAD_YAW_LIMIT = 100.0, HEAD_PITCH_LIMIT = 60.0;     // how far the carried player may turn their head
+    public static final double HIP_UP = 1.05;        // rider's pelvis height (above the knees)
+    public static final double HIP_BACK = 0.66;      // pelvis this far behind the carrier's centre: the torso then leans forward so its CHEST meets the carrier's upper back
+    public static final double LEAN_FWD_DEG = 35.0;  // rider's upper body leans forward over the carrier's shoulders
+    static final double LEG_SIDE = 0.30, LEG_FWD = 0.72, LEG_DOWN = 0.60;   // thigh direction: out, forward and down, ending beside the carrier's waist
+    public static final double HEAD_BASE_PITCH = 0.0;                        // head slumps forward, in line with the leaning body
+    public static final double HEAD_YAW_LIMIT = 80.0, HEAD_PITCH_LIMIT = 40.0; // the carried player can still look around a little (camera uses the same limits)
+    public static final double THIGH_GRIP = 0.60;                            // carrier grips this far down the rider's thigh (towards the knee)
 
     public static int bit(int part) { return 1 << part; }
 
@@ -115,9 +117,9 @@ public final class CarryPose {
     public static T[] carry(double cx, double cy, double cz, double carrierYawDeg, double riderYawDeg, double riderPitchDeg) {
         double[] f = forward(carrierYawDeg), r = right(carrierYawDeg), up = {0, 1, 0};
         double[] c = {cx, cy, cz};
-        double lean = Math.toRadians(LEAN_DEG);
+        double lean = Math.toRadians(LEAN_FWD_DEG);
         double[] hip = add(c, add(mul(up, HIP_UP), mul(f, -HIP_BACK)));
-        double[] torsoUp = norm(add(mul(up, Math.cos(lean)), mul(f, -Math.sin(lean))));
+        double[] torsoUp = norm(add(mul(up, Math.cos(lean)), mul(f, Math.sin(lean))));   // tilted FORWARD
         T[] out = new T[COUNT];
         T torso = frame(torsoUp, f, new double[]{0, -0.25, 0}, hip);
         out[TORSO] = torso;
@@ -135,20 +137,20 @@ public final class CarryPose {
         // head: independent look, limited so the neck stays believable
         double rel = clamp(wrapDeg(riderYawDeg - carrierYawDeg), -HEAD_YAW_LIMIT, HEAD_YAW_LIMIT);
         double[] fh = forward(carrierYawDeg + rel), tu = torso.up();
-        double p = Math.toRadians(clamp(riderPitchDeg, -HEAD_PITCH_LIMIT, HEAD_PITCH_LIMIT));
+        double p = Math.toRadians(HEAD_BASE_PITCH + clamp(riderPitchDeg, -HEAD_PITCH_LIMIT, HEAD_PITCH_LIMIT));
         double[] headUp = add(mul(tu, Math.cos(p)), mul(fh, Math.sin(p)));
         double[] headFront = add(mul(fh, Math.cos(p)), mul(tu, -Math.sin(p)));
         out[HEAD] = frame(headUp, headFront, new double[]{0, 0.5, 0}, torso.apply(0, 0.5, 0));
         return out;
     }
 
-    /** Where the CARRIER's hands go: they hold the rider's thighs (used by the client arm animation). */
+    /** Where the CARRIER's hands go: UNDER the rider's thighs, towards the knee (used by the client arm animation and matches {@link #carry}). */
     public static double[] carrierHand(double cx, double cy, double cz, double yawDeg, boolean carrierRightHand) {
         double[] f = forward(yawDeg), r = right(yawDeg);
         double sx = carrierRightHand ? 1 : -1;
         double[] hipJoint = {cx - f[0] * HIP_BACK + r[0] * sx * 0.125, cy + HIP_UP, cz - f[2] * HIP_BACK + r[2] * sx * 0.125};
         double[] d = thighDir(f, r, sx);
-        return add(hipJoint, mul(d, 0.30));
+        return add(add(hipJoint, mul(d, THIGH_GRIP)), new double[]{0, -0.06, 0});
     }
 
     // ------------------------------------------------------------------ dragging by the wrists

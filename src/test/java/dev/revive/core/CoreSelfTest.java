@@ -213,12 +213,13 @@ public final class CoreSelfTest {
             CarryPose.T torso = p[CarryPose.TORSO];
             double[] hip = torso.apply(0, -0.25, 0), sh = torso.apply(0, 0.5, 0);
             double[] hr = CarryPose.sub(hip, CC), sr = CarryPose.sub(sh, CC);
-            check(Math.abs(hr[1] - 0.90) < 1e-9 && Math.abs(CarryPose.dot(hr, f) + 0.25) < 1e-9 && Math.abs(CarryPose.dot(hr, r)) < 1e-9, "carry: hips on the carrier's lower back (yaw " + yaw + ")");
+            check(Math.abs(hr[1] - 1.05) < 1e-9 && Math.abs(CarryPose.dot(hr, f) + 0.66) < 1e-9 && Math.abs(CarryPose.dot(hr, r)) < 1e-9, "carry: pelvis behind and above (yaw " + yaw + ")");
             // chest touches the back: the rider's front face (centre + 0.125 forward) sits on the carrier's back plane (-0.125) at the hips, within 6cm at the shoulders
-            double faceHip = CarryPose.dot(hr, f) + 0.125, faceShoulder = CarryPose.dot(sr, f) + 0.125;
-            check(Math.abs(faceHip + 0.125) < 0.01 && faceShoulder > -0.20 && faceShoulder < -0.10, "carry: chest touches the carrier's back");
-            check(torso.up()[1] > 0.99 && CarryPose.dot(torso.up(), f) < 0, "carry: torso upright, leaning very slightly back");
-            check(CarryPose.dot(torso.front(), f) > 0.99, "carry: rider faces the carrier's facing, chest to back");
+            double[] chest = CarryPose.add(sr, CarryPose.mul(torso.front(), 0.125));   // front face of the chest at shoulder level
+            check(CarryPose.dot(chest, f) > -0.14 && CarryPose.dot(chest, f) < -0.11, "carry: chest rests on the carrier's upper back (not inside it)");
+            check(sr[1] > 1.55 && sr[1] < 1.75, "carry: shoulders reach carrier shoulder height");
+            check(torso.up()[1] > 0.78 && torso.up()[1] < 0.86 && CarryPose.dot(torso.up(), f) > 0.5, "carry: upper body leans FORWARD over the carrier's shoulders");
+            check(CarryPose.dot(torso.front(), f) > 0.8 && torso.front()[1] < 0, "carry: stomach/chest face the carrier's back");
             for (int side = 0; side < 2; side++) {
                 double sx = side == 0 ? 1 : -1;
                 int arm = side == 0 ? CarryPose.ARM_R : CarryPose.ARM_L, leg = side == 0 ? CarryPose.LEG_R : CarryPose.LEG_L;
@@ -233,7 +234,8 @@ public final class CoreSelfTest {
                 // upper arm passes alongside / over the carrier's shoulder: at shoulder height it is within reach of the shoulder
                 double[] foot = p[leg].apply(sx * 0.125, -1.0, 0);
                 double[] fr = CarryPose.sub(foot, CC);
-                check(CarryPose.dot(fr, f) > 0.15 && CarryPose.dot(fr, r) * sx > 0.4 && fr[1] > 0.40 && fr[1] < 0.80, "carry: legs go to the FRONT of the carrier, around the sides");
+                check(Math.abs(CarryPose.dot(fr, f)) < 0.25 && CarryPose.dot(fr, r) * sx > 0.3 && fr[1] > 0.45 && fr[1] < 0.75, "carry: legs hang down on either side of the carrier's waist");
+                check(hr[1] - fr[1] > 0.3 && hr[1] - fr[1] < 0.6, "carry: pelvis is higher than the knees");
                 for (double s = 0; s <= 0.75; s += 0.05) {   // thigh never passes through the carrier's torso (x +-0.25, z +-0.125)
                     double[] pt = CarryPose.sub(p[leg].apply(sx * 0.125, -0.25 - s, 0), CC);
                     if (Math.abs(CarryPose.dot(pt, f)) < 0.12 && pt[1] > 0.6 && pt[1] < 1.4) check(Math.abs(CarryPose.dot(pt, r)) > 0.19, "carry: thigh does not clip the carrier's torso");
@@ -241,12 +243,14 @@ public final class CoreSelfTest {
             }
             // free head look
             CarryPose.T hd = CarryPose.carry(cx, cy, cz, yaw, yaw + 60, 20)[CarryPose.HEAD];
+            CarryPose.T hdef = CarryPose.carry(cx, cy, cz, yaw, yaw, 0)[CarryPose.HEAD];
+            check(CarryPose.dot(hdef.front(), torso.front()) > 0.99 && hdef.front()[1] < -0.25, "head: default is slumped forward, in line with the leaning body");
             check(CarryPose.dot(CarryPose.sub(hd.apply(0, 0.5, 0), sh), CarryPose.sub(hd.apply(0, 0.5, 0), sh)) < 1e-18, "head: stays attached at the neck");
-            check(CarryPose.dot(hd.front(), CarryPose.forward(yaw + 60)) > 0.9 && hd.front()[1] < -0.2, "head: looks where the rider looks (60 deg left, down)");
+            check(CarryPose.dot(hd.front(), CarryPose.forward(yaw + 60)) > 0.7 && hd.front()[1] < -0.3, "head: follows the rider's look (60 deg left, down)");
             CarryPose.T hc = CarryPose.carry(cx, cy, cz, yaw, yaw + 170, 0)[CarryPose.HEAD];
-            check(CarryPose.dot(hc.front(), CarryPose.forward(yaw + 100)) > 0.97, "head: yaw clamped at +-100 deg");
-            CarryPose.T hn = CarryPose.carry(cx, cy, cz, yaw, yaw - 90, 0)[CarryPose.HEAD];
-            check(CarryPose.dot(hn.front(), CarryPose.forward(yaw - 90)) > 0.97, "head: can look right too");
+            check(CarryPose.dot(hc.front(), CarryPose.forward(yaw + 80)) > 0.9, "head: yaw clamped at +-80 deg");
+            CarryPose.T hn = CarryPose.carry(cx, cy, cz, yaw, yaw - 80, 0)[CarryPose.HEAD];
+            check(CarryPose.dot(hn.front(), CarryPose.forward(yaw - 80)) > 0.9, "head: can look the other way too");
             double qn = 0; for (int k = 0; k < 4; k++) qn += torso.q[k] * torso.q[k];
             check(Math.abs(qn - 1) < 1e-9, "carry: unit quaternion");
             // blend
@@ -261,7 +265,9 @@ public final class CoreSelfTest {
             for (boolean right : new boolean[]{true, false}) {
                 double[] shd = ArmIk.shoulder(cx, cy, cz, yaw, !right), th = CarryPose.carrierHand(cx, cy, cz, yaw, right);
                 double l = Math.sqrt(CarryPose.dot(CarryPose.sub(th, shd), CarryPose.sub(th, shd)));
-                check(l > 0.45 && l < 0.80, "carrier hands reach the rider's thighs (" + l + ")");
+                check(l > 0.45 && l < 0.85, "carrier hands reach under the rider's thighs (" + l + ")");
+                double[] sd = CarryPose.carry(cx, cy, cz, yaw, yaw, 0)[right ? CarryPose.LEG_R : CarryPose.LEG_L].apply((right ? 1 : -1) * 0.125, -0.25 - 0.45, 0);
+                check(Math.abs(CarryPose.dot(CarryPose.sub(th, sd), CarryPose.sub(th, sd))) < 0.12 * 0.12 + 0.0001 || CarryPose.dot(CarryPose.sub(th, sd), CarryPose.sub(th, sd)) < 0.2 * 0.2, "carrier hands stay on the rider's thighs, near the knee");
             }
             // dragging: front / back / blended grips, always within arm reach; wrist exactly in the hand
             for (double side : new double[]{-1, -0.5, 0, 0.5, 1}) {
