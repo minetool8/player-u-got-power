@@ -50,17 +50,18 @@ body-sized tolerance (about 0.6-0.8 blocks off the crosshair) and a 4 block reac
 with a bias to keep the current one), bodies behind walls are ignored, and the old standing-position hitbox is no longer used.
 The server checks the same distance (eye to body centre minus the body radius), so what you can aim at you can use.
 
-### Back carry (written spec, no reference image was available)
-* the carried player lies across the carrier's back, stomach/chest toward the carrier's back; the whole upper body leans FORWARD (35 deg) over
-  the carrier's shoulders and the chest rests on the carrier's upper back (checked: touching, not inside it);
-* pelvis sits higher than the knees; both legs run down on either side of the carrier's waist (ending beside the waist, outside the torso);
-* the head is slumped forward in line with the body; the carried player can still look around within 80 deg left/right and 40 deg up/down
-  (set `HEAD_YAW_LIMIT` / `HEAD_PITCH_LIMIT` to 0 in `core/CarryPose.java` for a completely fixed head);
-* STIFF: every part (head, torso, both arms, both legs) is pinned to the carry pose every tick, zero velocity, so nothing flops and the body moves
-  with the carrier when walking, turning, stopping and running. The Pixel Gore ragdoll is not disabled, only held; on release it is physical again;
-* the carrier's arms reach back and down so BOTH hands sit under the rider's thighs near the knees and follow the legs every frame (EMF hook);
-* the ragdoll glides onto the back over about 0.6 s.
+### Back carry (matches the reference screenshot)
+Read from the screenshot (side view, carrier facing left):
+* the carried player sits UPRIGHT directly behind the carrier, chest flat against the carrier's back, pelvis at the carrier's waist so their shoulders
+  are level with the carrier's;
+* both legs stretch straight forward at waist height, one on each side of the carrier's waist (sitting pose), knees just below the pelvis;
+* both arms stretch straight forward and rest on top of the carrier's shoulders (`CarryPose.ARM_STYLE = 2`; styles 1 and 0 are still available);
+* the head looks straight ahead. The carried player can still look around within 80 deg left/right and 40 deg up/down (set `HEAD_YAW_LIMIT` /
+  `HEAD_PITCH_LIMIT` to 0 for a completely fixed head);
+* STIFF: every part is pinned to the pose every tick (zero velocity), so nothing flops; Pixel Gore's ragdoll is only held, and is physical again on release;
+* the carrier's arms reach down so BOTH hands sit under the rider's thighs and follow the legs every frame (EMF hook);
+* PART OF THE CARRIER: while carried, the body is moved to the carrier's interpolated position and yaw every frame (`CarryFollow`), using a fixed
+  offset the server measures, so the two never lag or wobble against each other. The ragdoll glides onto the back over about 0.6 s on pickup.
 
-Limits: each limb is one straight piece (Pixel Gore parts and the vanilla/Fresh Animations arm have no elbow/knee), so bent knees and bent
-elbows are approximated by angling the straight limb. `CarryPose.ARM_STYLE` chooses the rider's arms: 1 = down the outside of the shoulders to
-the carrier's hips (default), 0 = draped over the shoulders with hands hanging in front of the chest.
+Limits: each limb is one straight piece (no knee/elbow); a screenshot cannot give exact angles - if anything is off, send the Blockbench `.bbmodel`
+and the numbers in `core/CarryPose.java` (HIP_UP, HIP_BACK, LEG_*, THIGH_GRIP) can be matched exactly.

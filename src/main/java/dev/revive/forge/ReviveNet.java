@@ -69,13 +69,14 @@ public final class ReviveNet {
     /** Who is currently pulling a downed player by the wrists (their arms are animated toward the wrists on every client). */
     public static final class PullSetMsg {
         /** puller (or carrier) -> the downed body they hold; mode 0 = drag by the wrists, 1 = piggyback carry */
-        public record Entry(UUID puller, UUID target, int mode) { }
+        /** k = where the carried body's centre sits relative to the carrier (right, up, forward), so clients can keep it glued to the carrier every frame */
+        public record Entry(UUID puller, UUID target, int mode, float kx, float ky, float kz) { }
         public final List<Entry> entries;
         public PullSetMsg(Collection<Entry> entries) { this.entries = new ArrayList<>(entries); }
-        void enc(FriendlyByteBuf b) { b.writeVarInt(entries.size()); for (Entry e : entries) { b.writeUUID(e.puller()); b.writeUUID(e.target()); b.writeByte(e.mode()); } }
+        void enc(FriendlyByteBuf b) { b.writeVarInt(entries.size()); for (Entry e : entries) { b.writeUUID(e.puller()); b.writeUUID(e.target()); b.writeByte(e.mode()); b.writeFloat(e.kx()); b.writeFloat(e.ky()); b.writeFloat(e.kz()); } }
         static PullSetMsg dec(FriendlyByteBuf b) {
             int n = b.readVarInt(); List<Entry> l = new ArrayList<>();
-            for (int i = 0; i < n; i++) l.add(new Entry(b.readUUID(), b.readUUID(), b.readByte()));
+            for (int i = 0; i < n; i++) l.add(new Entry(b.readUUID(), b.readUUID(), b.readByte(), b.readFloat(), b.readFloat(), b.readFloat()));
             return new PullSetMsg(l);
         }
         static void handle(PullSetMsg m, Supplier<NetworkEvent.Context> c) {

@@ -223,7 +223,8 @@ final class PgBridge {
     private static final Map<UUID, Entity> CAM_CACHE = new WeakHashMap<>();
 
     /** Camera inside the Pixel Gore ragdoll's head. {x,y,z,yaw,pitch,roll} or null. Client side. */
-    private static Entity findCorpse(Iterable<Entity> entities, UUID owner) {
+    static Entity findCorpse(Iterable<Entity> entities, UUID owner) {
+        if (!available()) return null;
         Entity c = CAM_CACHE.get(owner);
         if (c == null || c.isRemoved()) {
             c = null;

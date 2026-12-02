@@ -137,6 +137,7 @@ public final class ClientEvents {
             Player p = mc.player;
             if (e.phase == TickEvent.Phase.START) {
                 camActive = false;
+                CarryFollow.apply(mc, e.renderTickTime);   // carried bodies are glued to their carrier every frame
                 if (p == null || !ClientState.downed) return;
                 double[] c;
                 if (ClientRagdolls.isPg(p.getUUID())) {

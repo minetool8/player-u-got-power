@@ -202,8 +202,8 @@ public final class CoreSelfTest {
         }
         check(true, "fuzz 300k ops");
         
-        // 8. piggyback carry, wrist drag (front/back), head look, blends, arm IK
-        for (int style = 0; style < 2; style++) {
+        // 8. back carry (reference screenshot), wrist drag, head look, blends, arm IK
+        for (int style = 0; style < 3; style++) {
         CarryPose.ARM_STYLE = style;
         for (double yaw : new double[]{0, 37, 90, 180, -120}) {
             double[] f = CarryPose.forward(yaw), r = CarryPose.right(yaw);
@@ -213,44 +213,40 @@ public final class CoreSelfTest {
             CarryPose.T torso = p[CarryPose.TORSO];
             double[] hip = torso.apply(0, -0.25, 0), sh = torso.apply(0, 0.5, 0);
             double[] hr = CarryPose.sub(hip, CC), sr = CarryPose.sub(sh, CC);
-            check(Math.abs(hr[1] - 1.05) < 1e-9 && Math.abs(CarryPose.dot(hr, f) + 0.66) < 1e-9 && Math.abs(CarryPose.dot(hr, r)) < 1e-9, "carry: pelvis behind and above (yaw " + yaw + ")");
-            // chest touches the back: the rider's front face (centre + 0.125 forward) sits on the carrier's back plane (-0.125) at the hips, within 6cm at the shoulders
-            double[] chest = CarryPose.add(sr, CarryPose.mul(torso.front(), 0.125));   // front face of the chest at shoulder level
-            check(CarryPose.dot(chest, f) > -0.14 && CarryPose.dot(chest, f) < -0.11, "carry: chest rests on the carrier's upper back (not inside it)");
-            check(sr[1] > 1.55 && sr[1] < 1.75, "carry: shoulders reach carrier shoulder height");
-            check(torso.up()[1] > 0.78 && torso.up()[1] < 0.86 && CarryPose.dot(torso.up(), f) > 0.5, "carry: upper body leans FORWARD over the carrier's shoulders");
-            check(CarryPose.dot(torso.front(), f) > 0.8 && torso.front()[1] < 0, "carry: stomach/chest face the carrier's back");
+            check(Math.abs(hr[1] - 0.88) < 1e-9 && Math.abs(CarryPose.dot(hr, f) + 0.25) < 1e-9 && Math.abs(CarryPose.dot(hr, r)) < 1e-9, "carry: pelvis at the carrier's waist, directly behind (yaw " + yaw + ")");
+            double[] chest = CarryPose.add(sr, CarryPose.mul(torso.front(), 0.125));
+            check(CarryPose.dot(chest, f) > -0.14 && CarryPose.dot(chest, f) < -0.11, "carry: chest flat against the carrier's back");
+            check(sr[1] > 1.5 && sr[1] < 1.75, "carry: rider's shoulders level with the carrier's shoulders");
+            check(torso.up()[1] > 0.99 && CarryPose.dot(torso.front(), f) > 0.99, "carry: rider upright, facing the carrier's back");
             for (int side = 0; side < 2; side++) {
                 double sx = side == 0 ? 1 : -1;
                 int arm = side == 0 ? CarryPose.ARM_R : CarryPose.ARM_L, leg = side == 0 ? CarryPose.LEG_R : CarryPose.LEG_L;
                 double[] sj = torso.apply(sx * 0.375, 0.5, 0), sa = p[arm].apply(sx * 0.375, 0.5, 0);
-                double[] hj = torso.apply(sx * 0.125, -0.25, 0), hl = p[leg].apply(sx * 0.125, -0.25, 0);
                 check(CarryPose.dot(CarryPose.sub(sj, sa), CarryPose.sub(sj, sa)) < 1e-18, "carry: shoulder joint shared");
-                check(CarryPose.dot(CarryPose.sub(hj, hl), CarryPose.sub(hj, hl)) < 1e-18, "carry: hip joint shared");
                 double[] hand = p[arm].apply(sx * 0.375, -0.25, 0);
                 double[] hh = CarryPose.sub(hand, CC);
-                if (style == 1) check(hh[1] > 0.85 && hh[1] < 1.15 && CarryPose.dot(hh, r) * sx > 0.45 && Math.abs(CarryPose.dot(hh, f)) < 0.2, "carry: hands hold the carrier's hips from behind");
+                if (style == 2) check(hh[1] > 1.45 && hh[1] < 1.75 && CarryPose.dot(hh, f) > 0.3 && Math.abs(CarryPose.dot(hh, r) * sx - 0.375) < 0.1, "carry: arms straight forward, resting on top of the carrier's shoulders");
+                else if (style == 1) check(hh[1] > 0.85 && hh[1] < 1.15 && CarryPose.dot(hh, r) * sx > 0.45 && Math.abs(CarryPose.dot(hh, f)) < 0.2, "carry: hands hold the carrier's hips from behind");
                 else check(hh[1] > 1.0 && hh[1] < 1.4 && CarryPose.dot(hh, f) > 0.2, "carry: arms drape over the shoulders, hands in front");
-                // upper arm passes alongside / over the carrier's shoulder: at shoulder height it is within reach of the shoulder
-                double[] foot = p[leg].apply(sx * 0.125, -1.0, 0);
-                double[] fr = CarryPose.sub(foot, CC);
-                check(Math.abs(CarryPose.dot(fr, f)) < 0.25 && CarryPose.dot(fr, r) * sx > 0.3 && fr[1] > 0.45 && fr[1] < 0.75, "carry: legs hang down on either side of the carrier's waist");
-                check(hr[1] - fr[1] > 0.3 && hr[1] - fr[1] < 0.6, "carry: pelvis is higher than the knees");
-                for (double s = 0; s <= 0.75; s += 0.05) {   // thigh never passes through the carrier's torso (x +-0.25, z +-0.125)
-                    double[] pt = CarryPose.sub(p[leg].apply(sx * 0.125, -0.25 - s, 0), CC);
-                    if (Math.abs(CarryPose.dot(pt, f)) < 0.12 && pt[1] > 0.6 && pt[1] < 1.4) check(Math.abs(CarryPose.dot(pt, r)) > 0.19, "carry: thigh does not clip the carrier's torso");
+                double[] foot = p[leg].apply(sx * 0.125, -1.0, 0), top = p[leg].apply(sx * 0.125, -0.25, 0);
+                double[] fr = CarryPose.sub(foot, CC), tr = CarryPose.sub(top, CC);
+                check(Math.abs(CarryPose.dot(tr, r) * sx - 0.32) < 1e-9 && Math.abs(tr[1] - 0.88) < 1e-9, "carry: legs start at the sides of the pelvis, straddling the carrier");
+                check(CarryPose.dot(fr, f) > 0.35 && CarryPose.dot(fr, r) * sx > 0.3 && Math.abs(fr[1] - 0.88) < 0.2, "carry: legs stretch straight forward at waist height (sitting pose)");
+                check(tr[1] - fr[1] > 0.05 && tr[1] - fr[1] < 0.3, "carry: knees just below the pelvis");
+                for (double s2 = 0; s2 <= 0.75; s2 += 0.05) {
+                    double[] pt = CarryPose.sub(p[leg].apply(sx * 0.125, -0.25 - s2, 0), CC);
+                    if (Math.abs(CarryPose.dot(pt, f)) < 0.12 && pt[1] > 0.6 && pt[1] < 1.4) check(Math.abs(CarryPose.dot(pt, r)) > 0.19, "carry: thigh does not pass through the carrier's torso");
                 }
             }
-            // free head look
             CarryPose.T hd = CarryPose.carry(cx, cy, cz, yaw, yaw + 60, 20)[CarryPose.HEAD];
             CarryPose.T hdef = CarryPose.carry(cx, cy, cz, yaw, yaw, 0)[CarryPose.HEAD];
-            check(CarryPose.dot(hdef.front(), torso.front()) > 0.99 && hdef.front()[1] < -0.25, "head: default is slumped forward, in line with the leaning body");
+            check(CarryPose.dot(hdef.front(), f) > 0.99 && Math.abs(hdef.front()[1]) < 0.05, "head: default looks straight ahead, upright");
             check(CarryPose.dot(CarryPose.sub(hd.apply(0, 0.5, 0), sh), CarryPose.sub(hd.apply(0, 0.5, 0), sh)) < 1e-18, "head: stays attached at the neck");
-            check(CarryPose.dot(hd.front(), CarryPose.forward(yaw + 60)) > 0.7 && hd.front()[1] < -0.3, "head: follows the rider's look (60 deg left, down)");
+            check(CarryPose.dot(hd.front(), CarryPose.forward(yaw + 60)) > 0.7 && hd.front()[1] < -0.25, "head: follows the rider's look (60 deg left, down)");
             CarryPose.T hc = CarryPose.carry(cx, cy, cz, yaw, yaw + 170, 0)[CarryPose.HEAD];
-            check(CarryPose.dot(hc.front(), CarryPose.forward(yaw + 80)) > 0.9, "head: yaw clamped at +-80 deg");
+            check(CarryPose.dot(hc.front(), CarryPose.forward(yaw + 80)) > 0.97, "head: yaw clamped at +-80 deg");
             CarryPose.T hn = CarryPose.carry(cx, cy, cz, yaw, yaw - 80, 0)[CarryPose.HEAD];
-            check(CarryPose.dot(hn.front(), CarryPose.forward(yaw - 80)) > 0.9, "head: can look the other way too");
+            check(CarryPose.dot(hn.front(), CarryPose.forward(yaw - 80)) > 0.97, "head: can look the other way too");
             double qn = 0; for (int k = 0; k < 4; k++) qn += torso.q[k] * torso.q[k];
             check(Math.abs(qn - 1) < 1e-9, "carry: unit quaternion");
             // blend

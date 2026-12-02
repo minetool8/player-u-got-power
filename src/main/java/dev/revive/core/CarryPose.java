@@ -13,18 +13,19 @@ public final class CarryPose {
     public static final int COUNT = 6;
     public static final int MASK_ALL = (1 << COUNT) - 1;
 
-    /** 0 = arms drape over the carrier's shoulders (hands dangle in front of the chest); 1 = arms run down the outside of the shoulders so the
-     *  hands hold on to the carrier's hips from behind (default). A part is one rigid piece, so a single arm cannot do both. */
-    public static int ARM_STYLE = 1;
+    /** Rider's arms. 2 = straight forward, horizontal, lying on top of the carrier's shoulders (default, matches the reference screenshot);
+     *  1 = down the outside of the shoulders to the carrier's hips; 0 = draped over the shoulders, hands hanging in front of the chest. */
+    public static int ARM_STYLE = 2;
 
     // ---- piggyback geometry (blocks, from the carrier's feet; f = carrier forward, r = carrier right) ----
-    public static final double HIP_UP = 1.05;        // rider's pelvis height (above the knees)
-    public static final double HIP_BACK = 0.66;      // pelvis this far behind the carrier's centre: the torso then leans forward so its CHEST meets the carrier's upper back
-    public static final double LEAN_FWD_DEG = 35.0;  // rider's upper body leans forward over the carrier's shoulders
-    static final double LEG_SIDE = 0.30, LEG_FWD = 0.72, LEG_DOWN = 0.60;   // thigh direction: out, forward and down, ending beside the carrier's waist
-    public static final double HEAD_BASE_PITCH = 0.0;                        // head slumps forward, in line with the leaning body
+    public static final double HIP_UP = 0.88;        // rider's pelvis sits at the carrier's waist; their shoulders end up level with the carrier's shoulders
+    public static final double HIP_BACK = 0.25;      // torso centre this far behind the carrier's centre: the rider's chest is flat against the carrier's back
+    public static final double LEAN_FWD_DEG = 0.0;   // rider sits upright against the carrier's back
+    public static final double LEG_ANCHOR = 0.32;    // each leg starts this far to the side of the pelvis centre (legs straddle the carrier's waist)
+    static final double LEG_SIDE = 0.12, LEG_FWD = 0.96, LEG_DOWN = 0.20;   // legs point forward, almost horizontal (sitting pose)
+    public static final double HEAD_BASE_PITCH = 0.0;                        // head looks straight ahead
     public static final double HEAD_YAW_LIMIT = 80.0, HEAD_PITCH_LIMIT = 40.0; // the carried player can still look around a little (camera uses the same limits)
-    public static final double THIGH_GRIP = 0.60;                            // carrier grips this far down the rider's thigh (towards the knee)
+    public static final double THIGH_GRIP = 0.45;                            // carrier grips this far along the rider's thigh, underneath
 
     public static int bit(int part) { return 1 << part; }
 
@@ -127,11 +128,12 @@ public final class CarryPose {
             boolean rightSide = side == 0;
             double sx = rightSide ? 1 : -1;
             double[] shoulder = torso.apply(sx * 0.375, 0.5, 0);
-            double[] hand = ARM_STYLE == 0
-                    ? add(c, add(add(mul(up, 1.20), mul(f, 0.40)), mul(r, sx * 0.34)))                 // draped over the shoulder, hanging in front of the chest
-                    : add(c, add(add(mul(up, 0.92), mul(f, -0.04)), mul(r, sx * 0.60)));               // down the outside of the shoulder to the carrier's hip
-            out[rightSide ? ARM_R : ARM_L] = frame(norm(sub(shoulder, hand)), f, new double[]{sx * 0.375, 0.5, 0}, shoulder);
-            double[] hipJoint = torso.apply(sx * 0.125, -0.25, 0);
+            double[] hand;
+            if (ARM_STYLE == 2) hand = add(shoulder, add(mul(f, 0.75), new double[]{0, -0.04, 0}));          // straight forward over the carrier's shoulder
+            else if (ARM_STYLE == 0) hand = add(c, add(add(mul(up, 1.20), mul(f, 0.40)), mul(r, sx * 0.34))); // draped, hanging in front of the chest
+            else hand = add(c, add(add(mul(up, 0.92), mul(f, -0.04)), mul(r, sx * 0.60)));                  // down the outside to the carrier's hip
+            out[rightSide ? ARM_R : ARM_L] = frame(norm(sub(shoulder, hand)), ARM_STYLE == 2 ? up : f, new double[]{sx * 0.375, 0.5, 0}, shoulder);
+            double[] hipJoint = add(hip, mul(r, sx * LEG_ANCHOR));
             out[rightSide ? LEG_R : LEG_L] = frame(mul(thighDir(f, r, sx), -1), f, new double[]{sx * 0.125, -0.25, 0}, hipJoint);
         }
         // head: independent look, limited so the neck stays believable
@@ -148,9 +150,9 @@ public final class CarryPose {
     public static double[] carrierHand(double cx, double cy, double cz, double yawDeg, boolean carrierRightHand) {
         double[] f = forward(yawDeg), r = right(yawDeg);
         double sx = carrierRightHand ? 1 : -1;
-        double[] hipJoint = {cx - f[0] * HIP_BACK + r[0] * sx * 0.125, cy + HIP_UP, cz - f[2] * HIP_BACK + r[2] * sx * 0.125};
+        double[] hipJoint = {cx - f[0] * HIP_BACK + r[0] * sx * LEG_ANCHOR, cy + HIP_UP, cz - f[2] * HIP_BACK + r[2] * sx * LEG_ANCHOR};
         double[] d = thighDir(f, r, sx);
-        return add(add(hipJoint, mul(d, THIGH_GRIP)), new double[]{0, -0.06, 0});
+        return add(add(hipJoint, mul(d, THIGH_GRIP)), new double[]{0, -0.15, 0});   // underneath the thigh
     }
 
     // ------------------------------------------------------------------ dragging by the wrists
