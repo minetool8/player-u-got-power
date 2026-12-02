@@ -104,7 +104,9 @@ final class PgDowned {
             UUID cid = ServerEvents.M.carriedBy(id);
             if (cid != null) {
                 Entity carrier = ServerEvents.find(srv, cid);
-                if (carrier != null) pin(c, carrier, ServerEvents.dragging.contains(cid));
+                if (carrier != null) pin(c, carrier, ent, ServerEvents.dragging.contains(cid));
+            } else {
+                BLEND.remove(id);
             }
             boolean player = ent instanceof ServerPlayer;
             ent.setPos(c.getX(), c.getY() - (player ? 0.3 : 0.4), c.getZ());
@@ -141,19 +143,44 @@ final class PgDowned {
         }
     }
 
-    private static void pin(Entity corpse, Entity carrier, boolean drag) {
+    /** blend-in progress (0..1) of the carry pose, per carried entity, so the body glides onto the carrier's back instead of snapping */
+    private static final Map<UUID, Float> BLEND = new HashMap<>();
+    /** smoothed "which side of the puller is the body on" (-1 behind .. +1 in front), per puller */
+    private static final Map<UUID, Float> DRAG_SIDE = new HashMap<>();
+
+    private static void pin(Entity corpse, Entity carrier, Entity carried, boolean drag) {
+        UUID carriedId = carried.getUUID(), carrierId = carrier.getUUID();
         double yaw = carrier instanceof LivingEntity l ? l.yBodyRot : carrier.getYRot();
         double cx = carrier.getX(), cy = carrier.getY(), cz = carrier.getZ();
         if (!drag) {
-            PgBridge.pose(corpse, CarryPose.carry(cx, cy, cz, yaw), CarryPose.MASK_CARRY);
+            DRAG_SIDE.remove(carrierId);
+            float w = Math.min(1f, BLEND.getOrDefault(carriedId, 0f) + 1f / 12f);
+            BLEND.put(carriedId, w);
+            double riderYaw = carried instanceof ServerPlayer sp ? sp.getYRot() : yaw;     // the carried player looks around freely
+            double riderPitch = carried instanceof ServerPlayer sp ? sp.getXRot() : 0;
+            CarryPose.T[] pose = CarryPose.carry(cx, cy, cz, yaw, riderYaw, riderPitch);
+            if (w < 1f) {
+                double e = w * w * (3 - 2 * w);
+                for (int i = 0; i < CarryPose.COUNT; i++) {
+                    CarryPose.T cur = PgBridge.transformOf(corpse, i);
+                    if (cur != null) pose[i] = CarryPose.blend(cur, pose[i], e);
+                }
+            }
+            PgBridge.pose(corpse, pose, CarryPose.MASK_ALL);
             return;
         }
+        BLEND.remove(carriedId);
         // drag: only the two arms are pinned (wrists in the puller's hands); the torso is pulled along by the ragdoll joints
         double[] shR = PgBridge.worldOf(corpse, CarryPose.TORSO, 0.375, 0.5, 0), shL = PgBridge.worldOf(corpse, CarryPose.TORSO, -0.375, 0.5, 0);
         double[] fr = PgBridge.worldOf(corpse, CarryPose.TORSO, 0, 0, -1), o = PgBridge.worldOf(corpse, CarryPose.TORSO, 0, 0, 0);
         if (shR == null || shL == null || fr == null || o == null) return;
         double[] front = {fr[0] - o[0], fr[1] - o[1], fr[2] - o[2]};
-        double[] hl = CarryPose.dragHand(cx, cy, cz, yaw, false), hr = CarryPose.dragHand(cx, cy, cz, yaw, true);
+        // body behind the puller -> hands reach back; body in front -> hands reach forward; smoothed in between
+        float target = (float) CarryPose.sideOf(cx, cz, yaw, o[0], o[2]);
+        float side = DRAG_SIDE.getOrDefault(carrierId, target);
+        side += (target - side) * 0.2f;
+        DRAG_SIDE.put(carrierId, side);
+        double[] hl = CarryPose.dragHand(cx, cy, cz, yaw, false, side), hr = CarryPose.dragHand(cx, cy, cz, yaw, true, side);
         double straight = dist(shR, hr) + dist(shL, hl), crossed = dist(shR, hl) + dist(shL, hr);
         double[] handForR = straight <= crossed ? hr : hl, handForL = straight <= crossed ? hl : hr;
         CarryPose.T[] poses = new CarryPose.T[CarryPose.COUNT];

@@ -19,7 +19,7 @@ final class EmfCompat {
             EMFAnimationApi.registerAnimationHook(new EMFAnimationApi.EMFAnimationHook() {
                 @Override
                 public void onAnimationEnd(EMFAnimationApi.EMFAnimationHook.AnimationContext ctx, boolean paused) {
-                    if (ClientState.pullers.isEmpty()) return;
+                    if (ClientState.links.isEmpty() && !PullAnim.active()) return;
                     Object entity = ctx.activeState().emfEntity();
                     Map<String, EMFModelPartVanilla> parts = ctx.animatingModelRoot().getAllVanillaPartsByNameEMF();
                     PullAnim.apply(entity, parts);

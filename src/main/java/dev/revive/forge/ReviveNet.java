@@ -68,16 +68,18 @@ public final class ReviveNet {
 
     /** Who is currently pulling a downed player by the wrists (their arms are animated toward the wrists on every client). */
     public static final class PullSetMsg {
-        public final List<UUID> ids;
-        public PullSetMsg(Collection<UUID> ids) { this.ids = new ArrayList<>(ids); }
-        void enc(FriendlyByteBuf b) { b.writeVarInt(ids.size()); for (UUID u : ids) b.writeUUID(u); }
+        /** puller (or carrier) -> the downed body they hold; mode 0 = drag by the wrists, 1 = piggyback carry */
+        public record Entry(UUID puller, UUID target, int mode) { }
+        public final List<Entry> entries;
+        public PullSetMsg(Collection<Entry> entries) { this.entries = new ArrayList<>(entries); }
+        void enc(FriendlyByteBuf b) { b.writeVarInt(entries.size()); for (Entry e : entries) { b.writeUUID(e.puller()); b.writeUUID(e.target()); b.writeByte(e.mode()); } }
         static PullSetMsg dec(FriendlyByteBuf b) {
-            int n = b.readVarInt(); List<UUID> l = new ArrayList<>();
-            for (int i = 0; i < n; i++) l.add(b.readUUID());
+            int n = b.readVarInt(); List<Entry> l = new ArrayList<>();
+            for (int i = 0; i < n; i++) l.add(new Entry(b.readUUID(), b.readUUID(), b.readByte()));
             return new PullSetMsg(l);
         }
         static void handle(PullSetMsg m, Supplier<NetworkEvent.Context> c) {
-            c.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientState.onPullSet(m.ids)));
+            c.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientState.onPullSet(m.entries)));
             c.get().setPacketHandled(true);
         }
     }
@@ -115,13 +117,13 @@ public final class ReviveNet {
                         ServerEvents.holdSeen.put(id, p.getServer().getTickCount());
                         if (ReviveMod.MANAGER.reviving(id) == null) {
                             Entity t = p.level().getEntity(m.target);
-                            if (t != null) ReviveMod.MANAGER.startRevive(id, t.getUUID(), p.distanceTo(t));
+                            if (t != null) ReviveMod.MANAGER.startRevive(id, t.getUUID(), ServerEvents.reach(p, t));
                         }
                     }
                     case 1 -> ServerEvents.holdSeen.remove(id);
                     case 2, 5 -> {
                         Entity t = p.level().getEntity(m.target);
-                        if (t != null && ReviveMod.MANAGER.startCarry(id, t.getUUID(), p.distanceTo(t)) == dev.revive.core.ReviveManager.Result.OK) {
+                        if (t != null && ReviveMod.MANAGER.startCarry(id, t.getUUID(), ServerEvents.reach(p, t)) == dev.revive.core.ReviveManager.Result.OK) {
                             if (m.action == 5) ServerEvents.dragging.add(id); else ServerEvents.dragging.remove(id);
                         }
                     }

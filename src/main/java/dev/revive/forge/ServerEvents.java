@@ -54,7 +54,7 @@ public final class ServerEvents {
     static final Set<UUID> syncing = new HashSet<>();
     static final Set<UUID> dragging = new HashSet<>();
     static Set<UUID> lastDowned = new HashSet<>();
-    static Set<UUID> lastPull = new HashSet<>();
+    static List<ReviveNet.PullSetMsg.Entry> lastPull = new ArrayList<>();
     static final Random RNG = new Random();
     static final Map<UUID, Ragdoll> RAGDOLLS = new HashMap<>();
     static final Map<UUID, Vec3> lastTp = new HashMap<>();
@@ -203,7 +203,7 @@ public final class ServerEvents {
 
     @SubscribeEvent
     public static void onStopped(ServerStoppedEvent e) {
-        M.reset(); RAGDOLLS.clear(); PgDowned.CORPSE.clear(); lastTp.clear(); lastPing.clear(); holdSeen.clear(); lastPenalty.clear(); syncing.clear(); lastDowned = new HashSet<>(); lastPull = new HashSet<>();
+        M.reset(); RAGDOLLS.clear(); PgDowned.CORPSE.clear(); lastTp.clear(); lastPing.clear(); holdSeen.clear(); lastPenalty.clear(); syncing.clear(); lastDowned = new HashSet<>(); lastPull = new ArrayList<>();
     }
 
     // ---------------- per-player tick: keep the downed pose ----------------
@@ -232,7 +232,7 @@ public final class ServerEvents {
             if (tid != null) {
                 Entity te = find(srv, tid);
                 boolean holding = now - holdSeen.getOrDefault(id, -100) <= 3;
-                M.updateRevive(id, holding, te == null ? 99 : p.distanceTo(te));
+                M.updateRevive(id, holding, te == null ? 99 : reach(p, te));
             }
             // speed modifier from injuries / carrying / downed
             if (now % 5 == 0) updateSpeed(p);
@@ -265,10 +265,13 @@ public final class ServerEvents {
             ReviveNet.CH.send(PacketDistributor.ALL.noArg(), new ReviveNet.DownedSetMsg(cur));
         }
         // broadcast who is pulling someone by the wrists (clients animate their arms)
-        Set<UUID> pull = new HashSet<>();
-        for (UUID cid : dragging) if (M.isCarrying(cid)) pull.add(cid);
+        List<ReviveNet.PullSetMsg.Entry> pull = new ArrayList<>();
+        for (UUID did : M.downedIds()) {
+            UUID cid = M.carriedBy(did);
+            if (cid != null) pull.add(new ReviveNet.PullSetMsg.Entry(cid, did, dragging.contains(cid) ? 0 : 1));
+        }
         if (!pull.equals(lastPull)) {
-            lastPull = new HashSet<>(pull);
+            lastPull = new ArrayList<>(pull);
             ReviveNet.CH.send(PacketDistributor.ALL.noArg(), new ReviveNet.PullSetMsg(pull));
         }
     }
@@ -315,6 +318,12 @@ public final class ServerEvents {
     }
 
     // ---------------- ragdoll (server-authoritative; clients only draw it) ----------------
+    /** Distance used for revive / carry / drag range checks: from the player's eyes to the middle of the body, minus the body's radius.
+     *  (The real entity follows the ragdoll, so this is always measured to where the body actually lies.) */
+    static double reach(ServerPlayer p, Entity body) {
+        return Math.max(0.0, p.getEyePosition().distanceTo(body.position().add(0, 0.3, 0)) - 1.0);
+    }
+
     static void startRagdoll(LivingEntity le, DamageSource src) {
         UUID id = le.getUUID();
         if (PgDowned.start(le, src)) return; // real Pixel Gore ragdoll (with the body's injuries); falls back to the built-in one below

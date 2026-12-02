@@ -17,12 +17,21 @@ public final class ClientState {
 
     static void onDownedSet(List<UUID> ids) { downedSet.clear(); downedSet.addAll(ids); }
 
-    /** players currently pulling someone by the wrists */
-    public static final Set<UUID> pullers = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    static void onPullSet(List<UUID> ids) { pullers.clear(); pullers.addAll(ids); }
+    /** who holds whom: key = the puller / carrier, value = the downed body and how (0 drag, 1 piggyback) */
+    public record Link(UUID target, int mode) { }
+    public static final Map<UUID, Link> links = new java.util.concurrent.ConcurrentHashMap<>();
+    static void onPullSet(List<ReviveNet.PullSetMsg.Entry> es) {
+        links.clear();
+        for (ReviveNet.PullSetMsg.Entry e : es) links.put(e.puller(), new Link(e.target(), e.mode()));
+    }
+    /** the player carrying / dragging {@code carried}, or null */
+    public static UUID carrierOf(UUID carried) {
+        for (Map.Entry<UUID, Link> e : links.entrySet()) if (e.getValue().target().equals(carried)) return e.getKey();
+        return null;
+    }
 
     public static void reset() {
         downed = carried = carrying = reviving = recovering = false;
-        left = 0; total = 1; progress = 0f; downedSet.clear(); pullers.clear(); ClientRagdolls.clear();
+        left = 0; total = 1; progress = 0f; downedSet.clear(); links.clear(); ClientRagdolls.clear();
     }
 }

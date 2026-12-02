@@ -36,34 +36,30 @@
 - `/revive dummy` now spawns via the same path as /summon, glows, and reports in chat if another mod refuses the spawn.
 
 
-## Phase 5 (this build) - UNVERIFIED in game, needs testing
+## Phase 6 - UNVERIFIED in game, needs testing
 
-### 1. Pulling by the wrists (H) animates the puller's arms - works with Fresh Animations
-* The server tells every client who is pulling. On a client with Entity Model Features installed (Fresh Animations uses it) Revive registers an
-  EMF animation hook (`EmfCompat`). EMF calls it AFTER the resource pack's animation, so Fresh Animations keeps driving legs/body/head and only
-  the two arms are overridden (blended in/out with a smoothstep). The sleeves follow the arms.
-* The grip points are the same on server and client (`CarryPose.dragHand`): the dragged body's wrists are pinned exactly there, and the puller's
-  arm IK (`ArmIk`) points the arms at them. Both are unit tested.
-* Without EMF the vanilla model is not touched (no hook point without a mixin).
+### Dragging: hands follow where the body is
+The server and every client use the same rule (`CarryPose.sideOf` / `dragHand`): body behind the puller -> hands reach back and down;
+body in front -> hands reach forward and down; in between they blend smoothly (smoothed, so turning around does not snap).
+The dragged body's wrists are pinned exactly in the puller's hands. The arm angles are applied through EMF's animation hook, so Fresh Animations
+keeps animating everything else.
 
-### 2. Pixel Gore's own ragdoll + visible injuries
-* When someone is downed, Revive spawns a real Pixel Gore `CorpseEntity` built from the entity's CURRENT voxel body, so every hole and missing
-  limb is on the ragdoll. Revive's gameplay injuries (face/arm/hand/leg/foot/torso damage, severed limbs) are carved into that voxel body first
-  (`PgBridge.syncInjuries`, idempotent), and also whenever a hit lands, so wounds show on the standing body too.
-* Everything is reached by reflection (`PgBridge`): no compile dependency on Pixel Gore. If Pixel Gore is missing or its classes differ, Revive
-  logs it and uses its built-in ragdoll instead.
-* The camera sits in the Pixel Gore ragdoll's head. When the timer runs out Revive removes its ragdoll right before the player dies, so Pixel Gore's
-  own death corpse is the only body (there may be a small pop as it re-spawns).
-* `/revive injure` now also gives a face wound and a severed hand so you can see it.
+### Easier targeting (Revive / Carry / Drag)
+`ClientTarget` aims at the ragdoll's MAIN BODY, wherever it really lies (Pixel Gore corpse centre, or the built-in ragdoll's pelvis), with a
+body-sized tolerance (about 0.6-0.8 blocks off the crosshair) and a 4 block reach. Only one body is ever picked (nearest to the crosshair,
+with a bias to keep the current one), bodies behind walls are ignored, and the old standing-position hitbox is no longer used.
+The server checks the same distance (eye to body centre minus the body radius), so what you can aim at you can use.
 
-### 3. Carry = shoulder-sit on the carrier's back (G)
-Torso, arms and legs of the Pixel Gore ragdoll are pinned each tick (`CarryPose.carry`):
-* hips sit on the carrier's upper back, leaning back slightly, facing the same way as the carrier;
-* hands rest on the carrier's shoulders;
-* legs hang down over the carrier's chest on both sides;
-* the HEAD is not pinned: it stays a physical ragdoll part, jointed to the torso (it flops but cannot detach).
+### Piggyback carry (new pose)
+* chest to the carrier's back (rider faces the same way), hips on the carrier's lower back, tiny back lean (4 deg);
+* legs go around the carrier's sides to the FRONT (thighs out and forward, tilted down), checked not to pass through the carrier's torso;
+* arms: `CarryPose.ARM_STYLE = 1` (default) runs the arm down the outside of the shoulder so the hands hold the carrier's hips from behind.
+  `ARM_STYLE = 0` instead drapes the arms over the shoulders with the hands hanging in front of the chest. One arm is a single rigid
+  piece (no elbow), so it cannot do both at once - flip the constant to the one you prefer;
+* head: not simulated while carried. It is posed from the carried player's own look direction (free left/right up to 100 deg, up/down 60 deg),
+  the camera uses the player's real mouse look, and the neck stays attached;
+* the carrier's own hands hold the rider's thighs (no more arms swinging through the legs);
+* smooth entry: the ragdoll blends onto the back over about 0.6 s; on release it simply goes physical again.
 
-Tuning constants are at the top of `core/CarryPose.java` (HIP_UP, HIP_BACK, LEAN_DEG, HAND_*, LEG_*).
-
-### Build note
-`libs/` holds the EMF 3.3.12 and ETF 7.2.7 jars used ONLY at compile time (`compileOnly`). Commit them to your repo.
+Limits: each limb is one straight piece (no knee/elbow), so "bent legs" are approximated by angling the thigh down. The carried player's head
+can overlap the carrier's head slightly at the back.

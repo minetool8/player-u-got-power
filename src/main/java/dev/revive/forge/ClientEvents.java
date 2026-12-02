@@ -11,6 +11,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import dev.revive.core.RagdollMath;
+import java.util.UUID;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
@@ -61,6 +62,16 @@ public final class ClientEvents {
             if (ClientState.downed) {
                 p.setPose(Pose.SWIMMING);
                 p.setSprinting(false);
+                if (ClientState.carried) {
+                    // free look while carried: the head can turn left/right and up/down, but not past what a neck allows
+                    UUID carrier = ClientState.carrierOf(p.getUUID());
+                    Player cp = carrier == null ? null : mc.level.getPlayerByUUID(carrier);
+                    if (cp != null) {
+                        float rel = Mth.wrapDegrees(p.getYRot() - cp.yBodyRot);
+                        if (Math.abs(rel) > 100f) { p.setYRot(cp.yBodyRot + Math.signum(rel) * 100f); p.yRotO = p.getYRot(); }
+                    }
+                    p.setXRot(Mth.clamp(p.getXRot(), -60f, 60f));
+                }
                 float hf = Mth.clamp(ClientState.left / (float) ClientState.total, 0f, 1f);
                 if (--hbTimer <= 0) {
                     hbTimer = 12 + (int) (40 * hf);
@@ -142,6 +153,12 @@ public final class ClientEvents {
                 p.setPosRaw(c[0], ey, c[2]);
                 p.xo = p.xOld = c[0]; p.yo = p.yOld = ey; p.zo = p.zOld = c[2];
                 camYaw = (float) c[3]; camPitch = (float) c[4]; camRoll = (float) c[5];
+                if (ClientState.carried && ClientRagdolls.isPg(p.getUUID())) {
+                    // carried: the camera sits in the head but looks where the player looks (their own mouse look, not the ragdoll)
+                    camYaw = Mth.rotLerp(e.renderTickTime, p.yRotO, p.getYRot());
+                    camPitch = Mth.lerp(e.renderTickTime, p.xRotO, p.getXRot());
+                    camRoll = 0f;
+                }
                 camActive = true;
             } else if (camActive && p != null) {
                 p.setPosRaw(sx, sy, sz);
@@ -162,11 +179,8 @@ public final class ClientEvents {
         public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { ClientState.reset(); }
     }
 
-    static LivingEntity lookedAtDowned(Minecraft mc) {
-        if (mc.player != null && mc.hitResult instanceof EntityHitResult r && r.getEntity() instanceof LivingEntity t
-                && ClientState.downedSet.contains(t.getUUID()) && mc.player.distanceTo(t) <= 3.0f) return t;
-        return null;
-    }
+    /** The downed body the player is aiming at: forgiving, centred on where the ragdoll really is (see ClientTarget). */
+    static LivingEntity lookedAtDowned(Minecraft mc) { return ClientTarget.pick(mc); }
 
     static void renderHud(ForgeGui gui, GuiGraphics g, float pt, int w, int h) {
         Minecraft mc = Minecraft.getInstance();

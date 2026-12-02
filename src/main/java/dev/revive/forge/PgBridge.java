@@ -152,6 +152,21 @@ final class PgBridge {
         }
     }
 
+    /** Current transform of a ragdoll part (used to blend smoothly into / out of a pose). null if unavailable. */
+    static CarryPose.T transformOf(Entity corpse, int part) {
+        Object rag = ragdoll(corpse);
+        if (rag == null) return null;
+        try {
+            Object tr = mTransform.invoke(rag, PARTS[part]);
+            if (tr == null) return null;
+            Vec3 t = (Vec3) mTrTranslation.invoke(tr);
+            Quaternionf q = (Quaternionf) mTrRotation.invoke(tr);
+            return CarryPose.T.fromQuat(t.x, t.y, t.z, q.x, q.y, q.z, q.w);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     // ---------------------------------------------------------------- injuries on the body
     /** pixel-space (Pixel Gore grid) centre of each Revive body part, and the Pixel Gore part ordinal that owns it. */
     private static final double[][] REGION = new double[BodyPart.values().length][];
@@ -208,16 +223,29 @@ final class PgBridge {
     private static final Map<UUID, Entity> CAM_CACHE = new WeakHashMap<>();
 
     /** Camera inside the Pixel Gore ragdoll's head. {x,y,z,yaw,pitch,roll} or null. Client side. */
+    private static Entity findCorpse(Iterable<Entity> entities, UUID owner) {
+        Entity c = CAM_CACHE.get(owner);
+        if (c == null || c.isRemoved()) {
+            c = null;
+            for (Entity e : entities) if (cCorpse.isInstance(e) && owner.equals(sourceOf(e)) && e.getTags().contains(TAG)) { c = e; break; }
+            if (c == null) return null;
+            CAM_CACHE.put(owner, c);
+        }
+        return c;
+    }
+
+    /** Interpolated centre of the Pixel Gore ragdoll that belongs to {@code owner}; null if none. Client side. */
+    static Vec3 corpseCenter(Iterable<Entity> entities, UUID owner, float pt) {
+        if (!available()) return null;
+        Entity c = findCorpse(entities, owner);
+        return c == null ? null : c.getPosition(pt);
+    }
+
     static double[] headCamera(Iterable<Entity> entities, UUID owner, float pt) {
         if (!available()) return null;
         try {
-            Entity c = CAM_CACHE.get(owner);
-            if (c == null || c.isRemoved()) {
-                c = null;
-                for (Entity e : entities) if (cCorpse.isInstance(e) && owner.equals(sourceOf(e)) && e.getTags().contains(TAG)) { c = e; break; }
-                if (c == null) return null;
-                CAM_CACHE.put(owner, c);
-            }
+            Entity c = findCorpse(entities, owner);
+            if (c == null) return null;
             Object head = PARTS[CarryPose.HEAD];
             Vec3 off = (Vec3) mPartOff.invoke(c, head, pt);
             Quaternionf q = (Quaternionf) mPartRot.invoke(c, head, pt);
