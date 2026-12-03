@@ -296,6 +296,37 @@ public final class CoreSelfTest {
         check(Math.abs(straight[0]) < 1e-6 && Math.abs(straight[2]) < 1e-6, "ik: target straight down = rest pose");
         float[] fwd = ArmIk.solve(new double[]{0, 1.375, 0}, new double[]{0, 1.375, 0.75}, 0, false);
         check(Math.abs(fwd[0] + Math.PI / 2) < 1e-5, "ik: target straight ahead = arm raised forward (xRot -90)");
+        // 9. torso follow (animation-pack body rotation / sway carries the carried body with it)
+        for (double yaw : new double[]{0, 53, -140, 90}) {
+            double cx = 3, cy = 70, cz = -8;
+            CarryPose.T[] pose = CarryPose.carry(cx, cy, cz, yaw, yaw, 0);
+            CarryPose.T[] same = TorsoFollow.adjust(pose, cx, cy, cz, yaw, new float[]{0, 0, 0, 0, 0, 0});
+            for (int pi = 0; pi < CarryPose.COUNT; pi++) {
+                double[] pa0 = pose[pi].apply(0.1, -0.3, 0.05), pb0 = same[pi].apply(0.1, -0.3, 0.05);
+                check(Math.abs(pa0[0] - pb0[0]) + Math.abs(pa0[1] - pb0[1]) + Math.abs(pa0[2] - pb0[2]) < 1e-9, "torso follow: no body motion = unchanged pose");
+            }
+            // body turns by +90 deg about the model's vertical axis: a point straight in front of the pivot ends up on the carrier's right
+            float[] turn = {0, 0, 0, 0, (float) (Math.PI / 2), 0};
+            CarryPose.T[] t2 = TorsoFollow.adjust(pose, cx, cy, cz, yaw, turn);
+            double[] f = CarryPose.forward(yaw), r = CarryPose.right(yaw);
+            double[] pivot = {cx, cy + TorsoFollow.PIVOT_HEIGHT, cz};
+            CarryPose.T[] probe = new CarryPose.T[1];
+            probe[0] = CarryPose.T.fromQuat(pivot[0] + f[0], pivot[1], pivot[2] + f[2], 0, 0, 0, 1);
+            CarryPose.T mv = TorsoFollow.adjust(probe, cx, cy, cz, yaw, turn)[0];
+            double[] mr = CarryPose.sub(mv.t, pivot);
+            check(Math.abs(CarryPose.dot(mr, r) - 1) < 1e-6 && Math.abs(CarryPose.dot(mr, f)) < 1e-6, "torso follow: body turn swings the carried body round the torso pivot");
+            for (int pi = 0; pi < CarryPose.COUNT; pi++) {
+                double d0 = Math.sqrt(CarryPose.dot(CarryPose.sub(pose[pi].t, pivot), CarryPose.sub(pose[pi].t, pivot)));
+                double d1 = Math.sqrt(CarryPose.dot(CarryPose.sub(t2[pi].t, pivot), CarryPose.sub(t2[pi].t, pivot)));
+                check(Math.abs(d0 - d1) < 1e-6, "torso follow: rigid (distance to pivot kept)");
+                double qn = 0; for (int k = 0; k < 4; k++) qn += t2[pi].q[k] * t2[pi].q[k];
+                check(Math.abs(qn - 1) < 1e-9, "torso follow: unit quaternion");
+                check(Math.abs(CarryPose.dot(t2[pi].up(), t2[pi].up()) - 1) < 1e-9, "torso follow: orthonormal basis");
+            }
+            // body part moves by (0, 2, 0) model units (down): everything drops by 2 * 0.9375/16
+            CarryPose.T[] t3 = TorsoFollow.adjust(pose, cx, cy, cz, yaw, new float[]{0, 2, 0, 0, 0, 0});
+            check(Math.abs((pose[CarryPose.TORSO].t[1] - t3[CarryPose.TORSO].t[1]) - 2 * TorsoFollow.UNIT) < 1e-9, "torso follow: body offset moves the carried body too");
+        }
 System.out.println("ALL OK (" + passed + " checks)");
     }
 }

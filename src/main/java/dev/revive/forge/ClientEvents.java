@@ -141,7 +141,7 @@ public final class ClientEvents {
                 if (p == null || !ClientState.downed) return;
                 double[] c;
                 if (ClientRagdolls.isPg(p.getUUID())) {
-                    c = PgBridge.headCamera(mc.level.entitiesForRendering(), p.getUUID(), e.renderTickTime);
+                    c = PgBridge.headCamera(mc.level.entitiesForRendering(), p.getUUID(), e.renderTickTime, p.position().add(0, 0.3, 0));
                     if (c == null) return;
                 } else {
                     float[] pos = ClientRagdolls.current(p.getUUID());

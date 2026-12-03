@@ -53,7 +53,7 @@ final class ClientTarget {
     static Vec3 bodyCenter(Minecraft mc, LivingEntity le, float pt) {
         UUID id = le.getUUID();
         if (ClientRagdolls.isPg(id)) {
-            Vec3 c = PgBridge.corpseCenter(mc.level.entitiesForRendering(), id, pt);
+            Vec3 c = PgBridge.corpseCenter(mc.level.entitiesForRendering(), id, pt, le.position().add(0, 0.3, 0));
             if (c != null) return c;
         }
         float[] pos = ClientRagdolls.current(id);

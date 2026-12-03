@@ -209,6 +209,7 @@ final class PgBridge {
             }
             return true;
         } catch (Throwable t) {
+            lastError = "setClientPose: " + t;
             return false;
         }
     }
@@ -269,29 +270,41 @@ final class PgBridge {
     private static final Map<UUID, Entity> CAM_CACHE = new WeakHashMap<>();
 
     /** Camera inside the Pixel Gore ragdoll's head. {x,y,z,yaw,pitch,roll} or null. Client side. */
-    static Entity findCorpse(Iterable<Entity> entities, UUID owner) {
+    /**
+     * The Pixel Gore corpse built from {@code owner} that lies NEAREST to {@code near} (the downed entity follows its ragdoll, so this is the
+     * live one even if the same player left older corpses elsewhere). Client side: entity tags are not synced to clients, so we go by the
+     * source UUID that Pixel Gore sends in the corpse's spawn data.
+     */
+    static Entity findCorpse(Iterable<Entity> entities, UUID owner, Vec3 near) {
         if (!available()) return null;
         Entity c = CAM_CACHE.get(owner);
-        if (c == null || c.isRemoved()) {
-            c = null;
-            for (Entity e : entities) if (cCorpse.isInstance(e) && owner.equals(sourceOf(e)) && e.getTags().contains(TAG)) { c = e; break; }
-            if (c == null) return null;
-            CAM_CACHE.put(owner, c);
+        if (c != null && !c.isRemoved() && (near == null || c.position().distanceToSqr(near) < 36.0)) return c;
+        c = null;
+        double best = Double.MAX_VALUE;
+        for (Entity e : entities) {
+            if (!cCorpse.isInstance(e) || !owner.equals(sourceOf(e))) continue;
+            double d = near == null ? 0 : e.position().distanceToSqr(near);
+            if (d < best) { best = d; c = e; }
         }
+        if (c == null) { CAM_CACHE.remove(owner); return null; }
+        CAM_CACHE.put(owner, c);
         return c;
     }
 
+    /** last reflection problem seen on the client, for the log */
+    static volatile String lastError;
+
     /** Interpolated centre of the Pixel Gore ragdoll that belongs to {@code owner}; null if none. Client side. */
-    static Vec3 corpseCenter(Iterable<Entity> entities, UUID owner, float pt) {
+    static Vec3 corpseCenter(Iterable<Entity> entities, UUID owner, float pt, Vec3 near) {
         if (!available()) return null;
-        Entity c = findCorpse(entities, owner);
+        Entity c = findCorpse(entities, owner, near);
         return c == null ? null : c.getPosition(pt);
     }
 
-    static double[] headCamera(Iterable<Entity> entities, UUID owner, float pt) {
+    static double[] headCamera(Iterable<Entity> entities, UUID owner, float pt, Vec3 near) {
         if (!available()) return null;
         try {
-            Entity c = findCorpse(entities, owner);
+            Entity c = findCorpse(entities, owner, near);
             if (c == null) return null;
             Object head = PARTS[CarryPose.HEAD];
             Vec3 off = (Vec3) mPartOff.invoke(c, head, pt);

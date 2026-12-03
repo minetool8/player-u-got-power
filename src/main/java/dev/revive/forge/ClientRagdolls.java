@@ -22,6 +22,13 @@ public final class ClientRagdolls {
         r.t0 = System.nanoTime();
     }
 
+    /** Client-side override of a ragdoll skeleton (used to glue a carried body to its carrier every frame). */
+    static void setPose(UUID id, float[] pos) {
+        R r = MAP.get(id);
+        if (r == null) return;
+        r.from = pos; r.to = pos; r.t0 = System.nanoTime();
+    }
+
     public static boolean has(UUID id) { return MAP.containsKey(id) || PG.contains(id); }
     public static boolean isEmpty() { return MAP.isEmpty(); }
     public static Set<UUID> ids() { return new HashSet<>(MAP.keySet()); }

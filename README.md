@@ -67,3 +67,18 @@ Read from the screenshot (side view, carrier facing left):
 
 Limits: each limb is one straight piece (no knee/elbow); a screenshot cannot give exact angles - if anything is off, send the Blockbench `.bbmodel`
 and the numbers in `core/CarryPose.java` (HIP_UP, HIP_BACK, LEG_*, THIGH_GRIP) can be matched exactly.
+
+
+### Phase 10 fix (why the carried body still lagged before)
+The client looked for the carried Pixel Gore corpse by an entity TAG, but tags are never sent to clients, so the per-frame attach code never found
+the body (it also meant the carried player's head camera never worked). The client now finds the corpse by the source UUID Pixel Gore sends,
+choosing the one nearest the downed player (so old corpses of the same player are ignored). If you use Revive's built-in ragdoll instead of Pixel
+Gore's, the same per-frame attach is applied to that skeleton. Anything that still fails is logged once per carry as `[revive] CarryRender ...`.
+
+
+### Phase 11: carried body follows the carrier's TORSO
+The carried pose used to follow only the carrier's body yaw and position. It now also follows the torso's own animated rotation, sway and offset:
+the EMF hook reads the carrier's "body" part (after Fresh Animations has animated it) and `TorsoFollow` rotates/moves the whole carried pose with it
+about the torso pivot (unit tested). The hook also re-places the carried body in the same frame the carrier is animated, so even a tiny torso twist shows
+on the carried player in that same frame. Without EMF the carried body still follows the carrier's interpolated body yaw/position every frame.
+A real-time system cannot act faster than a frame; at 60 fps that is about 16 ms, and the carried body is never a tick behind.

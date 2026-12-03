@@ -23,6 +23,7 @@ final class EmfCompat {
                     Object entity = ctx.activeState().emfEntity();
                     Map<String, EMFModelPartVanilla> parts = ctx.animatingModelRoot().getAllVanillaPartsByNameEMF();
                     PullAnim.apply(entity, parts);
+                    CarryRender.onCarrierAnimated(entity, parts);
                 }
             });
             LogUtils.getLogger().info("[revive] EMF animation hook registered (pulling arms work with Fresh Animations)");

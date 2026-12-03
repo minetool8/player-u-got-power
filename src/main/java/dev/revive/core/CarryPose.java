@@ -32,7 +32,7 @@ public final class CarryPose {
     public static final class T {
         public final double[] t = new double[3];
         public final double[] q = new double[4];     // x y z w
-        final double[][] m = new double[3][3];       // columns: m[0]=local X in world, m[1]=local Y, m[2]=local Z
+        public final double[][] m = new double[3][3];       // columns: m[0]=local X in world, m[1]=local Y, m[2]=local Z
         public double[] apply(double lx, double ly, double lz) {
             return new double[]{
                 t[0] + m[0][0] * lx + m[1][0] * ly + m[2][0] * lz,
@@ -41,6 +41,17 @@ public final class CarryPose {
         }
         public double[] up() { return m[1].clone(); }
         public double[] front() { return new double[]{-m[2][0], -m[2][1], -m[2][2]}; }
+
+        /** Transform from a translation and the three (orthonormal) basis columns of a rotation matrix. */
+        public static T fromColumns(double[] t, double[] cx, double[] cy, double[] cz) {
+            double m00 = cx[0], m01 = cy[0], m02 = cz[0], m10 = cx[1], m11 = cy[1], m12 = cz[1], m20 = cx[2], m21 = cy[2], m22 = cz[2];
+            double tr = m00 + m11 + m22, qx, qy, qz, qw;
+            if (tr > 0) { double q = Math.sqrt(tr + 1) * 2; qw = 0.25 * q; qx = (m21 - m12) / q; qy = (m02 - m20) / q; qz = (m10 - m01) / q; }
+            else if (m00 > m11 && m00 > m22) { double q = Math.sqrt(1 + m00 - m11 - m22) * 2; qw = (m21 - m12) / q; qx = 0.25 * q; qy = (m01 + m10) / q; qz = (m02 + m20) / q; }
+            else if (m11 > m22) { double q = Math.sqrt(1 + m11 - m00 - m22) * 2; qw = (m02 - m20) / q; qx = (m01 + m10) / q; qy = 0.25 * q; qz = (m12 + m21) / q; }
+            else { double q = Math.sqrt(1 + m22 - m00 - m11) * 2; qw = (m10 - m01) / q; qx = (m02 + m20) / q; qy = (m12 + m21) / q; qz = 0.25 * q; }
+            return fromQuat(t[0], t[1], t[2], qx, qy, qz, qw);
+        }
 
         /** Transform from a translation and a (unit) quaternion x,y,z,w. */
         public static T fromQuat(double tx, double ty, double tz, double qx, double qy, double qz, double qw) {
