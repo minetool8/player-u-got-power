@@ -82,3 +82,10 @@ the EMF hook reads the carrier's "body" part (after Fresh Animations has animate
 about the torso pivot (unit tested). The hook also re-places the carried body in the same frame the carrier is animated, so even a tiny torso twist shows
 on the carried player in that same frame. Without EMF the carried body still follows the carrier's interpolated body yaw/position every frame.
 A real-time system cannot act faster than a frame; at 60 fps that is about 16 ms, and the carried body is never a tick behind.
+
+
+### Phase 12: Touch'n Motion (look-at-nearest-player)
+Touch'n Motion makes a standing player look at the nearest creature, and it skips invisible ones. While someone is carried on your back they are flagged
+invisible on the local client only (their own model is not drawn anyway - the ragdoll is), so your character no longer keeps turning to look at the person
+on your back. It is undone when the carry ends (unless they really have an invisibility effect). Nothing changes on the server, so zombie targeting and
+all other gameplay are untouched. Dragging is unchanged.

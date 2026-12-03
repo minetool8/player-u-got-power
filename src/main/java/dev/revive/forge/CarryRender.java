@@ -6,6 +6,7 @@ import dev.revive.core.Ragdoll;
 import dev.revive.core.TorsoFollow;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -13,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -29,12 +31,14 @@ final class CarryRender {
     private static final class S { final CarryPose.T[] start = new CarryPose.T[CarryPose.COUNT]; double t0; boolean logged; }
     private static final Map<UUID, S> STATE = new HashMap<>();
     private static final double BLEND_TICKS = 10.0;
+    /** carried players we flagged invisible on THIS client (see below), so we can undo it when the carry ends */
+    private static final Set<UUID> INVIS = new HashSet<>();
 
     /** The carrier's animated "body" part {x,y,z,xRot,yRot,zRot}, captured from the EMF hook each frame (animation packs twist/sway the torso). */
     private static final Map<UUID, float[]> TORSO = new ConcurrentHashMap<>();
 
     static void apply(Minecraft mc, float pt) {
-        if (mc.level == null) { STATE.clear(); TORSO.clear(); return; }
+        if (mc.level == null) { STATE.clear(); TORSO.clear(); INVIS.clear(); return; }
         Set<UUID> seen = new HashSet<>();
         for (Map.Entry<UUID, ClientState.Link> en : ClientState.links.entrySet()) {
             if (en.getValue().mode() != 1) continue;                                   // piggyback only
@@ -42,6 +46,13 @@ final class CarryRender {
             applyLink(mc, en.getKey(), en.getValue(), pt);
         }
         STATE.keySet().retainAll(seen);                                                // carry ended: forget, so the next carry blends in again
+        for (Iterator<UUID> it = INVIS.iterator(); it.hasNext(); ) {                   // carry ended: give the carried player their normal visibility back
+            UUID id = it.next();
+            if (seen.contains(id)) continue;
+            Player r = mc.level.getPlayerByUUID(id);
+            if (r != null) r.setInvisible(r.hasEffect(MobEffects.INVISIBILITY));
+            it.remove();
+        }
         TORSO.keySet().removeIf(id -> { ClientState.Link l = ClientState.links.get(id); return l == null || l.mode() != 1; });
     }
 
@@ -74,6 +85,10 @@ final class CarryRender {
         double riderYaw = yaw, riderPitch = 0;
         Player rider = mc.level.getPlayerByUUID(id);
         if (rider != null) {
+            // Look-at / head-tracking mods (Touch'n Motion) skip invisible players. The carried player's own model is not drawn anyway (the
+            // ragdoll is), so flag them invisible on THIS client only: the carrier's head no longer turns to stare at the person on their back.
+            rider.setInvisible(true);
+            INVIS.add(id);
             riderYaw = rider == mc.player ? Mth.rotLerp(pt, rider.yRotO, rider.getYRot()) : Mth.rotLerp(pt, rider.yHeadRotO, rider.yHeadRot);
             riderPitch = Mth.lerp(pt, rider.xRotO, rider.getXRot());
         }
