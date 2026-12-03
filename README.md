@@ -60,8 +60,10 @@ Read from the screenshot (side view, carrier facing left):
   `HEAD_PITCH_LIMIT` to 0 for a completely fixed head);
 * STIFF: every part is pinned to the pose every tick (zero velocity), so nothing flops; Pixel Gore's ragdoll is only held, and is physical again on release;
 * the carrier's arms reach down so BOTH hands sit under the rider's thighs and follow the legs every frame (EMF hook);
-* PART OF THE CARRIER: while carried, the body is moved to the carrier's interpolated position and yaw every frame (`CarryFollow`), using a fixed
-  offset the server measures, so the two never lag or wobble against each other. The ragdoll glides onto the back over about 0.6 s on pickup.
+* WORN LIKE ARMOR (`CarryRender`): while carried, the body is not tracked from network updates at all. Every frame its whole pose is recomputed
+  from the carrier's interpolated position and body yaw (and the carried player's own head look) and written straight into the Pixel Gore corpse's
+  render transforms. Turning, jumping, falling, stopping and running keep the two exactly together. The voxel body (with its injuries) is still
+  Pixel Gore's. On pickup the body blends from where it lay onto the back over about half a second.
 
 Limits: each limb is one straight piece (no knee/elbow); a screenshot cannot give exact angles - if anything is off, send the Blockbench `.bbmodel`
 and the numbers in `core/CarryPose.java` (HIP_UP, HIP_BACK, LEG_*, THIGH_GRIP) can be matched exactly.

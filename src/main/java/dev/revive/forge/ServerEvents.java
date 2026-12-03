@@ -268,10 +268,7 @@ public final class ServerEvents {
         List<ReviveNet.PullSetMsg.Entry> pull = new ArrayList<>();
         for (UUID did : M.downedIds()) {
             UUID cid = M.carriedBy(did);
-            if (cid != null) {
-                float[] k = dragging.contains(cid) ? new float[3] : PgDowned.kSent(did);
-                pull.add(new ReviveNet.PullSetMsg.Entry(cid, did, dragging.contains(cid) ? 0 : 1, k[0], k[1], k[2]));
-            }
+            if (cid != null) pull.add(new ReviveNet.PullSetMsg.Entry(cid, did, dragging.contains(cid) ? 0 : 1));
         }
         if (!pull.equals(lastPull)) {
             lastPull = new ArrayList<>(pull);

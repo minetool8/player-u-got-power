@@ -18,11 +18,11 @@ public final class ClientState {
     static void onDownedSet(List<UUID> ids) { downedSet.clear(); downedSet.addAll(ids); }
 
     /** who holds whom: key = the puller / carrier, value = the downed body and how (0 drag, 1 piggyback) */
-    public record Link(UUID target, int mode, float kx, float ky, float kz) { }
+    public record Link(UUID target, int mode) { }
     public static final Map<UUID, Link> links = new java.util.concurrent.ConcurrentHashMap<>();
     static void onPullSet(List<ReviveNet.PullSetMsg.Entry> es) {
         links.clear();
-        for (ReviveNet.PullSetMsg.Entry e : es) links.put(e.puller(), new Link(e.target(), e.mode(), e.kx(), e.ky(), e.kz()));
+        for (ReviveNet.PullSetMsg.Entry e : es) links.put(e.puller(), new Link(e.target(), e.mode()));
     }
     /** the player carrying / dragging {@code carried}, or null */
     public static UUID carrierOf(UUID carried) {

@@ -35,7 +35,7 @@ final class PgBridge {
     private static Class<?> cCorpse, cBodyState, cBodyForm, cBodyPart, cBodyCap;
     private static Method mCreate, mGet, mFormFor, mApply, mWake, mTransform, mTrTranslation, mTrRotation, mSource, mPartOff, mPartRot, mCarve, mFraction;
     private static Constructor<?> ctorState;
-    private static Field fRag, fLife, fDirty;
+    private static Field fRag, fLife, fDirty, fCliOff, fCliPrevOff, fCliRot, fCliPrevRot, fScale;
     private static Object[] PARTS;
 
     static final String TAG = "revive_downed";
@@ -64,6 +64,11 @@ final class PgBridge {
                 fDirty = cBodyState.getField("dirty");
                 fRag = cCorpse.getDeclaredField("articulatedRagdoll"); fRag.setAccessible(true);
                 fLife = cCorpse.getDeclaredField("life"); fLife.setAccessible(true);
+                fCliOff = cCorpse.getDeclaredField("clientPartOffsets"); fCliOff.setAccessible(true);
+                fCliPrevOff = cCorpse.getDeclaredField("clientPreviousPartOffsets"); fCliPrevOff.setAccessible(true);
+                fCliRot = cCorpse.getDeclaredField("clientPartRotations"); fCliRot.setAccessible(true);
+                fCliPrevRot = cCorpse.getDeclaredField("clientPreviousPartRotations"); fCliPrevRot.setAccessible(true);
+                fScale = cCorpse.getField("mobScale");
                 mApply = cRag.getDeclaredMethod("applyPose", CompoundTag.class, Vec3.class); mApply.setAccessible(true);
                 mWake = cRag.getDeclaredMethod("wake"); mWake.setAccessible(true);
                 mTransform = cRag.getDeclaredMethod("transform", cBodyPart); mTransform.setAccessible(true);
@@ -164,6 +169,47 @@ final class PgBridge {
             return CarryPose.T.fromQuat(t.x, t.y, t.z, q.x, q.y, q.z, q.w);
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- client: render the body exactly where we want it
+    /** World transform of a part as the renderer currently draws it (client). null if unavailable. */
+    static CarryPose.T clientTransform(Entity corpse, int part, float pt) {
+        try {
+            Vec3 off = (Vec3) mPartOff.invoke(corpse, PARTS[part], pt);
+            Quaternionf q = (Quaternionf) mPartRot.invoke(corpse, PARTS[part], pt);
+            Vec3 base = corpse.getPosition(pt);
+            float f = scaleOf(corpse);
+            return CarryPose.T.fromQuat(base.x + off.x * f, base.y + off.y * f, base.z + off.z * f, q.x, q.y, q.z, q.w);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static float scaleOf(Entity corpse) {
+        try { float f = fScale.getFloat(corpse); return f > 0.05f && f < 20f ? f : 1f; } catch (Throwable t) { return 1f; }
+    }
+
+    /**
+     * Client only: overwrite the transforms the Pixel Gore renderer reads for every part, so the body is drawn exactly at {@code pose}
+     * this frame (no waiting for the server's next sync). {@code o*} is the entity position the renderer will draw at.
+     */
+    static boolean setClientPose(Entity corpse, CarryPose.T[] pose, double ox, double oy, double oz) {
+        try {
+            Vec3[] off = (Vec3[]) fCliOff.get(corpse), prevOff = (Vec3[]) fCliPrevOff.get(corpse);
+            Quaternionf[] rot = (Quaternionf[]) fCliRot.get(corpse), prevRot = (Quaternionf[]) fCliPrevRot.get(corpse);
+            float f = scaleOf(corpse);     // Pixel Gore scales offsets by the body scale when drawing
+            for (int i = 0; i < PARTS.length && i < pose.length; i++) {
+                CarryPose.T t = pose[i];
+                if (t == null) continue;
+                Vec3 v = new Vec3((t.t[0] - ox) / f, (t.t[1] - oy) / f, (t.t[2] - oz) / f);
+                off[i] = v; prevOff[i] = v;
+                rot[i].set((float) t.q[0], (float) t.q[1], (float) t.q[2], (float) t.q[3]);
+                prevRot[i].set((float) t.q[0], (float) t.q[1], (float) t.q[2], (float) t.q[3]);
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
         }
     }
 

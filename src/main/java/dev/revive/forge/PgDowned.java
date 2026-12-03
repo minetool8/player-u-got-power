@@ -106,7 +106,7 @@ final class PgDowned {
                 Entity carrier = ServerEvents.find(srv, cid);
                 if (carrier != null) pin(c, carrier, ent, ServerEvents.dragging.contains(cid));
             } else {
-                BLEND.remove(id); PREV.remove(id); KAVG.remove(id); KSENT.remove(id);
+                BLEND.remove(id);
             }
             boolean player = ent instanceof ServerPlayer;
             ent.setPos(c.getX(), c.getY() - (player ? 0.3 : 0.4), c.getZ());
@@ -145,25 +145,6 @@ final class PgDowned {
 
     /** blend-in progress (0..1) of the carry pose, per carried entity, so the body glides onto the carrier's back instead of snapping */
     private static final Map<UUID, Float> BLEND = new HashMap<>();
-    /** where the carrier was (x,y,z,yaw) when last tick's pose was pinned; the corpse position we read now was produced from that pose */
-    private static final Map<UUID, float[]> PREV = new HashMap<>();
-    private static final Map<UUID, float[]> KAVG = new HashMap<>(), KSENT = new HashMap<>();
-
-    /** Offset of the carried body's centre in the carrier's frame (right, up, forward) as last published to clients; zeros = unknown. */
-    static float[] kSent(UUID carried) { return KSENT.getOrDefault(carried, new float[3]); }
-
-    private static void measureOffset(Entity corpse, UUID carriedId) {
-        float[] prev = PREV.get(carriedId);
-        if (prev == null) return;
-        double[] rel = {corpse.getX() - prev[0], corpse.getY() - prev[1], corpse.getZ() - prev[2]};
-        double[] fw = CarryPose.forward(prev[3]), rt = CarryPose.right(prev[3]);
-        float[] v = {(float) CarryPose.dot(rel, rt), (float) rel[1], (float) CarryPose.dot(rel, fw)};
-        float[] k = KAVG.get(carriedId);
-        if (k == null) { KAVG.put(carriedId, v.clone()); k = KAVG.get(carriedId); }
-        else for (int i = 0; i < 3; i++) k[i] += (v[i] - k[i]) * 0.1f;           // smooth out the tiny physics noise
-        float[] sent = KSENT.get(carriedId);
-        if (sent == null || Math.abs(k[0] - sent[0]) > 0.02f || Math.abs(k[1] - sent[1]) > 0.02f || Math.abs(k[2] - sent[2]) > 0.02f) KSENT.put(carriedId, k.clone());
-    }
     /** smoothed "which side of the puller is the body on" (-1 behind .. +1 in front), per puller */
     private static final Map<UUID, Float> DRAG_SIDE = new HashMap<>();
 
@@ -175,7 +156,6 @@ final class PgDowned {
             DRAG_SIDE.remove(carrierId);
             float w = Math.min(1f, BLEND.getOrDefault(carriedId, 0f) + 1f / 12f);
             BLEND.put(carriedId, w);
-            if (w >= 1f) measureOffset(corpse, carriedId);
             double riderYaw = carried instanceof ServerPlayer sp ? sp.getYRot() : yaw;     // the carried player looks around freely
             double riderPitch = carried instanceof ServerPlayer sp ? sp.getXRot() : 0;
             CarryPose.T[] pose = CarryPose.carry(cx, cy, cz, yaw, riderYaw, riderPitch);
@@ -187,10 +167,9 @@ final class PgDowned {
                 }
             }
             PgBridge.pose(corpse, pose, CarryPose.MASK_ALL);
-            PREV.put(carriedId, new float[]{(float) cx, (float) cy, (float) cz, (float) yaw});
             return;
         }
-        BLEND.remove(carriedId); PREV.remove(carriedId); KAVG.remove(carriedId); KSENT.remove(carriedId);
+        BLEND.remove(carriedId);
         // drag: only the two arms are pinned (wrists in the puller's hands); the torso is pulled along by the ragdoll joints
         double[] shR = PgBridge.worldOf(corpse, CarryPose.TORSO, 0.375, 0.5, 0), shL = PgBridge.worldOf(corpse, CarryPose.TORSO, -0.375, 0.5, 0);
         double[] fr = PgBridge.worldOf(corpse, CarryPose.TORSO, 0, 0, -1), o = PgBridge.worldOf(corpse, CarryPose.TORSO, 0, 0, 0);
