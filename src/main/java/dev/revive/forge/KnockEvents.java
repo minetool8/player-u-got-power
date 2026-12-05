@@ -31,9 +31,19 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
 /** Decides WHEN a hit that does not kill throws the victim into a temporary ragdoll (see {@link KnockSystem}). UNVERIFIED in game. */
-@Mod.EventBusSubscriber(modid = ReviveMod.ID)
+@Mod.EventBusSubscriber(modid = ReviveMod.MODID)
 public final class KnockEvents {
     private static final KnockdownRules.BurstTracker BURSTS = new KnockdownRules.BurstTracker();
+    /** how many times each check ran (see /revive knockstatus): tells us which hooks the game actually calls */
+    static int seenDamage, seenFall, seenExplosion, seenLanding, started;
+    static String lastNote = "-";
+
+    static String status() {
+        ReviveConfig c = ReviveMod.CONFIG;
+        return "knockdown " + (c.knockdownEnabled ? "ON" : "OFF") + " | falls >= " + c.fallKnockdownBlocks + " blocks, gun blast " + c.gunBurstDamage + " / hit " + c.gunSingleHitDamage
+                + ", explosion within " + c.explosionKnockdownRange + " | checks run: damage=" + seenDamage + " fall=" + seenFall + " landing=" + seenLanding
+                + " explosion=" + seenExplosion + " | knockdowns started=" + started + " | last: " + lastNote;
+    }
 
     /** Tells the victim in chat what the knockdown check saw (so we can tune it): turn off with /revive knockdebug off */
     private static void dbg(LivingEntity v, String msg) {
@@ -54,6 +64,7 @@ public final class KnockEvents {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDamage(LivingDamageEvent e) {
         LivingEntity v = e.getEntity();
+        if (v instanceof ServerPlayer) seenDamage++;
         if (!(v instanceof ServerPlayer) || !candidate(v)) return;
         float amount = e.getAmount();
         DamageSource s = e.getSource();
@@ -63,13 +74,15 @@ public final class KnockEvents {
         KnockdownRules.Decision d = classify(v, s, amount);
         dbg(v, "hit " + what + " amount=" + String.format("%.1f", amount) + (s.is(DamageTypeTags.IS_FALL) ? " fall=" + String.format("%.1f", v.fallDistance) : "")
                 + " -> " + (d == null ? "no knockdown" : "KNOCKDOWN " + d.cause()));
-        if (d != null) KnockSystem.start(v, d);
+        lastNote = "hit " + what + " -> " + (d == null ? "none" : d.cause());
+        if (d != null && KnockSystem.start(v, d)) started++;
     }
 
     /** Falls: checked on landing, independent of whatever another mod does with the damage. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onFall(LivingFallEvent e) {
         LivingEntity v = e.getEntity();
+        if (v instanceof ServerPlayer) seenFall++;
         if (!(v instanceof ServerPlayer) || !candidate(v)) return;
         double dist = e.getDistance();
         KnockdownRules.Decision d = KnockdownRules.fall(ReviveMod.CONFIG, dist, KnockSystem.RNG);
@@ -77,20 +90,46 @@ public final class KnockEvents {
         double estimate = Math.max(0, Math.ceil((dist - 3.0) * e.getDamageMultiplier()));
         if (v.getHealth() + v.getAbsorptionAmount() - estimate <= 1.0) { dbg(v, "fall " + String.format("%.1f", dist) + " blocks would kill you -> DOWNED instead"); return; }
         dbg(v, "fall " + String.format("%.1f", dist) + " blocks -> KNOCKDOWN FALL");
-        KnockSystem.start(v, d);
+        lastNote = "fall " + String.format("%.1f", dist);
+        if (KnockSystem.start(v, d)) started++;
+    }
+
+    // ---- our own landing tracker: works in survival AND creative (creative takes no damage, so no fall / damage event ever fires there) ----
+    private static final java.util.Map<UUID, float[]> AIR = new java.util.HashMap<>();   // {highest fall distance seen while airborne, airborne flag}
+
+    @SubscribeEvent
+    public static void onPlayerTick(TickEvent.PlayerTickEvent e) {
+        if (e.phase != TickEvent.Phase.END || e.side.isClient() || !(e.player instanceof ServerPlayer p)) return;
+        float[] a = AIR.computeIfAbsent(p.getUUID(), k -> new float[2]);
+        if (p.isInWater() || p.isInLava() || p.onClimbable() || p.isFallFlying() || p.getAbilities().flying || p.isPassenger()) { a[0] = 0; a[1] = 0; return; }
+        if (!p.onGround()) { a[0] = Math.max(a[0], p.fallDistance); a[1] = 1; return; }
+        if (a[1] != 1) return;
+        double peak = a[0];
+        a[0] = 0; a[1] = 0;
+        if (peak <= 0) return;
+        seenLanding++;
+        if (!candidate(p)) return;
+        KnockdownRules.Decision d = KnockdownRules.fall(ReviveMod.CONFIG, peak, KnockSystem.RNG);
+        if (d == null) { if (peak >= 4) dbg(p, "landed after " + String.format("%.1f", peak) + " blocks -> needs " + ReviveMod.CONFIG.fallKnockdownBlocks + " for a ragdoll"); return; }
+        if (!p.getAbilities().mayfly && p.getHealth() + p.getAbsorptionAmount() - Math.max(0, Math.ceil(peak - 3.0)) <= 1.0) { dbg(p, "landed after " + String.format("%.1f", peak) + " blocks - that would kill you, so you go DOWNED instead"); return; }
+        dbg(p, "landed after " + String.format("%.1f", peak) + " blocks -> KNOCKDOWN FALL" + (p.getAbilities().mayfly ? " (creative)" : ""));
+        lastNote = "landing " + String.format("%.1f", peak);
+        if (KnockSystem.start(p, d)) started++;
     }
 
     /** Anything that goes off nearby (TNT, creepers, explosive mods that use vanilla explosions): thrown away from the blast. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onExplosion(ExplosionEvent.Detonate e) {
         if (e.getLevel().isClientSide) return;
+        seenExplosion++;
         Vec3 c = e.getExplosion().getPosition();
         for (Entity en : e.getAffectedEntities()) {
             if (!(en instanceof ServerPlayer v) || !candidate(v)) continue;
             Vec3 away = v.position().add(0, 0.9, 0).subtract(c);
             KnockdownRules.Decision d = KnockdownRules.explosionNear(ReviveMod.CONFIG, away.length(), away.x, away.y, away.z, KnockSystem.RNG);
             dbg(v, "explosion " + String.format("%.1f", away.length()) + " blocks away -> " + (d == null ? "too far" : "KNOCKDOWN EXPLOSION"));
-            if (d != null) KnockSystem.start(v, d);
+            lastNote = "explosion " + String.format("%.1f", away.length());
+            if (d != null && KnockSystem.start(v, d)) started++;
         }
     }
 

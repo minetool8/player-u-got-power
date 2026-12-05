@@ -113,3 +113,11 @@ Without Pixel Gore a knockdown is just a stumble (slowness + nausea for the dura
 * Gun detection: any projectile that is not one of vanilla's counts as a bullet (TACZ, Superb Warfare ...); thresholds lowered (blast 6, single hit 9).
 * In-game debug: every hit/fall/explosion tells the victim in chat what was seen and why it did or did not knock them down (`[knock] ...`).
   Turn it off with `/revive knockdebug off`. If something still does not trigger, send me those chat lines (or the log) and I can see the exact source name.
+
+
+### Phase 15: knockdown works in creative too, and you can see what the game is checking
+* Creative players take no damage, so NO damage or fall event ever fires for them - tests in creative could never trigger anything. Revive now also tracks your
+  landing itself (server tick): when you land after a drop of 10+ blocks you are knocked down in survival AND creative. Nearby explosions also work in creative.
+  Gun hits and vehicles need survival (no damage happens in creative).
+* `/revive knockstatus` prints the settings and how many times each check actually ran (damage / fall / landing / explosion), how many knockdowns started, and the
+  last thing it saw. If "damage" or "landing" stay at 0 after you get hit / land, that hook is not being reached; tell me the line.

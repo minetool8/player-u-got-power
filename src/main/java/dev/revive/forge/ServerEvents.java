@@ -210,7 +210,7 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || e.side.isClient()) return;
-        if (M.isDowned(e.player.getUUID()) || KnockSystem.isKnocked(e.player.getUUID())) {
+        if (M.isDowned(e.player.getUUID())) {
             e.player.setPose(Pose.SWIMMING);
             e.player.setSprinting(false);
         }
@@ -527,6 +527,7 @@ public final class ServerEvents {
                     int sec = IntegerArgumentType.getInteger(c, "seconds");
                     msg(c, KnockSystem.forceStart(p, sec) ? "Knocked down for " + sec + "s" : "Could not knock you down (already down / cooldown / disabled / downed)");
                     return 1; })))
+            .then(Commands.literal("knockstatus").executes(c -> { msg(c, KnockEvents.status()); return 1; }))
             .then(Commands.literal("knockdebug")
                 .then(Commands.literal("on").executes(c -> { ReviveMod.CONFIG.debugKnock = true; msg(c, "Knockdown debug messages ON"); return 1; }))
                 .then(Commands.literal("off").executes(c -> { ReviveMod.CONFIG.debugKnock = false; msg(c, "Knockdown debug messages OFF"); return 1; })))
