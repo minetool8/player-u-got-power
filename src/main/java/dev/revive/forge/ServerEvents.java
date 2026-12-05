@@ -527,6 +527,9 @@ public final class ServerEvents {
                     int sec = IntegerArgumentType.getInteger(c, "seconds");
                     msg(c, KnockSystem.forceStart(p, sec) ? "Knocked down for " + sec + "s" : "Could not knock you down (already down / cooldown / disabled / downed)");
                     return 1; })))
+            .then(Commands.literal("knockdebug")
+                .then(Commands.literal("on").executes(c -> { ReviveMod.CONFIG.debugKnock = true; msg(c, "Knockdown debug messages ON"); return 1; }))
+                .then(Commands.literal("off").executes(c -> { ReviveMod.CONFIG.debugKnock = false; msg(c, "Knockdown debug messages OFF"); return 1; })))
             .then(Commands.literal("status").executes(c -> {
                 ServerPlayer p = c.getSource().getPlayerOrException();
                 String s = "state=" + M.lifeState(p.getUUID()) + " left=" + M.downedTicksLeft(p.getUUID()) / 20 + "s speed=" + M.speedMultiplier(p.getUUID());

@@ -13,11 +13,13 @@ public final class ReviveConfig {
 
     // --- temporary ragdoll ("knockdown"): you survive, fall over for a few seconds, and get up by yourself ---
     public boolean knockdownEnabled = true;
-    public double fallKnockdownBlocks = 10.0;     // fall further than this (and survive) -> ragdoll
+    public double fallKnockdownBlocks = 10.0;     // fall this far OR MORE (and survive) -> ragdoll
     public int knockdownMinSeconds = 3, knockdownMaxSeconds = 5;
-    public double gunBurstDamage = 8.0;           // damage from gun hits within ~3 ticks (a shotgun blast) that knocks you down
-    public double gunSingleHitDamage = 10.0;      // or one heavy gun hit
-    public double explosionKnockdownDamage = 6.0;
+    public double gunBurstDamage = 6.0;           // damage from gun hits within ~3 ticks (a shotgun blast) that knocks you down
+    public double gunSingleHitDamage = 9.0;       // or one heavy gun hit
+    public double explosionKnockdownDamage = 3.0; // explosion that deals at least this much
+    public double explosionKnockdownRange = 7.0;  // ... or any vanilla-style explosion going off within this many blocks of you
+    public boolean debugKnock = true;             // tell the victim in chat why a hit did / did not knock them down (turn off with /revive knockdebug off)
     public double vehicleMinSpeed = 0.30;         // blocks per tick (6 blocks/s) a moving vehicle needs to send you flying
     public int knockdownCooldownSeconds = 3;      // after getting up you cannot be knocked down again for this long
 

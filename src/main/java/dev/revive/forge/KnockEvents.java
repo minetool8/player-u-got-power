@@ -5,6 +5,7 @@ import dev.revive.core.LifeState;
 import dev.revive.core.ReviveConfig;
 import java.util.Locale;
 import java.util.UUID;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
@@ -17,9 +18,11 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
+import net.minecraftforge.event.entity.living.LivingFallEvent;
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -28,22 +31,67 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
 /** Decides WHEN a hit that does not kill throws the victim into a temporary ragdoll (see {@link KnockSystem}). UNVERIFIED in game. */
-@Mod.EventBusSubscriber(modid = ReviveMod.ID)
+@Mod.EventBusSubscriber(modid = ReviveMod.MODID)
 public final class KnockEvents {
     private static final KnockdownRules.BurstTracker BURSTS = new KnockdownRules.BurstTracker();
+
+    /** Tells the victim in chat what the knockdown check saw (so we can tune it): turn off with /revive knockdebug off */
+    private static void dbg(LivingEntity v, String msg) {
+        if (ReviveMod.CONFIG.debugKnock && v instanceof ServerPlayer sp) sp.sendSystemMessage(Component.literal("[knock] " + msg));
+    }
+
+    private static boolean candidate(LivingEntity v) {
+        UUID id = v.getUUID();
+        return !v.level().isClientSide && ReviveMod.CONFIG.knockdownEnabled && ServerEvents.M.isRegistered(id)
+                && ServerEvents.M.lifeState(id) == LifeState.NORMAL && !KnockSystem.isKnocked(id);
+    }
+
+    private static String typeId(DamageSource s) {
+        return s.typeHolder().unwrapKey().map(k -> k.location().toString()).orElse("?");
+    }
 
     /** LOWEST: runs after everything else has had its say about the damage, so the final amount is known. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDamage(LivingDamageEvent e) {
         LivingEntity v = e.getEntity();
-        ReviveConfig c = ReviveMod.CONFIG;
-        if (v.level().isClientSide || !c.knockdownEnabled) return;
-        UUID id = v.getUUID();
-        if (!ServerEvents.M.isRegistered(id) || ServerEvents.M.lifeState(id) != LifeState.NORMAL || KnockSystem.isKnocked(id)) return;
+        if (!(v instanceof ServerPlayer) || !candidate(v)) return;
         float amount = e.getAmount();
-        if (v.getHealth() + v.getAbsorptionAmount() - amount <= 1.0f) return;     // would not survive: the downed system handles that
-        KnockdownRules.Decision d = classify(v, e.getSource(), amount);
+        DamageSource s = e.getSource();
+        Entity direct = s.getDirectEntity();
+        String what = typeId(s) + (direct != null ? " via " + direct.getClass().getSimpleName() : "");
+        if (v.getHealth() + v.getAbsorptionAmount() - amount <= 1.0f) { dbg(v, "hit " + what + " amount=" + amount + " -> would kill you, so you go DOWNED instead"); return; }
+        KnockdownRules.Decision d = classify(v, s, amount);
+        dbg(v, "hit " + what + " amount=" + String.format("%.1f", amount) + (s.is(DamageTypeTags.IS_FALL) ? " fall=" + String.format("%.1f", v.fallDistance) : "")
+                + " -> " + (d == null ? "no knockdown" : "KNOCKDOWN " + d.cause()));
         if (d != null) KnockSystem.start(v, d);
+    }
+
+    /** Falls: checked on landing, independent of whatever another mod does with the damage. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onFall(LivingFallEvent e) {
+        LivingEntity v = e.getEntity();
+        if (!(v instanceof ServerPlayer) || !candidate(v)) return;
+        double dist = e.getDistance();
+        KnockdownRules.Decision d = KnockdownRules.fall(ReviveMod.CONFIG, dist, KnockSystem.RNG);
+        if (d == null) { if (dist >= 4) dbg(v, "fall " + String.format("%.1f", dist) + " blocks -> needs " + ReviveMod.CONFIG.fallKnockdownBlocks + " for a ragdoll"); return; }
+        double estimate = Math.max(0, Math.ceil((dist - 3.0) * e.getDamageMultiplier()));
+        if (v.getHealth() + v.getAbsorptionAmount() - estimate <= 1.0) { dbg(v, "fall " + String.format("%.1f", dist) + " blocks would kill you -> DOWNED instead"); return; }
+        dbg(v, "fall " + String.format("%.1f", dist) + " blocks -> KNOCKDOWN FALL");
+        KnockSystem.start(v, d);
+    }
+
+    /** Anything that goes off nearby (TNT, creepers, explosive mods that use vanilla explosions): thrown away from the blast. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onExplosion(ExplosionEvent.Detonate e) {
+        if (e.getLevel().isClientSide) return;
+        Vec3 c = e.getExplosion().getPosition();
+        for (Entity en : e.getAffectedEntities()) {
+            if (!(en instanceof ServerPlayer v) || !candidate(v)) continue;
+            Vec3 away = v.position().add(0, 0.9, 0).subtract(c);
+            KnockdownRules.Decision d = KnockdownRules.explosionNear(ReviveMod.CONFIG, away.length(), away.x, away.y, away.z, KnockSystem.RNG);
+            dbg(v, "explosion " + String.format("%.1f", away.length()) + " blocks away -> " + (d == null ? "too far" : "KNOCKDOWN EXPLOSION"));
+            if (d != null) KnockSystem.start(v, d);
+        }
     }
 
     private static KnockdownRules.Decision classify(LivingEntity v, DamageSource s, float amount) {
@@ -74,18 +122,20 @@ public final class KnockEvents {
         return null;
     }
 
+    /** A bullet: any projectile that is not one of vanilla's (arrow, trident, fireball ...), or one with a gun-ish name. */
     private static boolean isGunEntity(Entity e) {
         String n = e.getClass().getName().toLowerCase(Locale.ROOT);
         ResourceLocation rl = ForgeRegistries.ENTITY_TYPES.getKey(e.getType());
         String r = rl == null ? "" : rl.toString();
-        return n.contains("tacz") || n.contains("bullet") || r.startsWith("tacz:") || r.contains("bullet");
+        if (n.contains("tacz") || n.contains("bullet") || n.contains("superbwarfare") || r.startsWith("tacz:") || r.contains("bullet")) return true;
+        return e instanceof Projectile && !n.startsWith("net.minecraft.");
     }
 
     private static boolean isGun(DamageSource s) {
         Entity d = s.getDirectEntity();
         if (d != null && isGunEntity(d)) return true;
-        String id = s.typeHolder().unwrapKey().map(k -> k.location().toString()).orElse("");
-        return id.startsWith("tacz:") || id.contains("bullet") || id.contains("gun");
+        String id = typeId(s);
+        return id.startsWith("tacz:") || id.startsWith("superbwarfare:") || id.contains("bullet") || id.contains("gun") || id.contains("shotgun");
     }
 
     private static Vec3 shotDirection(LivingEntity v, DamageSource s) {
@@ -109,6 +159,11 @@ public final class KnockEvents {
     @SubscribeEvent
     public static void onJump(LivingEvent.LivingJumpEvent e) {
         if (down(e.getEntity())) { Vec3 m = e.getEntity().getDeltaMovement(); e.getEntity().setDeltaMovement(m.x, Math.min(m.y, 0), m.z); }
+    }
+
+    @SubscribeEvent
+    public static void onLogin(PlayerEvent.PlayerLoggedInEvent e) {
+        if (e.getEntity() instanceof ServerPlayer sp) dbg(sp, "knockdown active: falls of " + ReviveMod.CONFIG.fallKnockdownBlocks + "+ blocks, heavy gun hits, fast vehicles, nearby explosions (/revive knockdebug off to hide these messages)");
     }
 
     @SubscribeEvent

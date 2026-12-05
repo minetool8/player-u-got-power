@@ -105,3 +105,11 @@ While down you cannot move, jump, attack or use items; the camera is in the ragd
 slowed for 2 s and cannot be knocked down again for `knockdownCooldownSeconds` = 3. If the body is killed while knocked down it is handed to the downed
 system (same ragdoll, no jump). Settings are plain fields in `core/ReviveConfig.java`. Test it with `/revive knock [seconds]`.
 Without Pixel Gore a knockdown is just a stumble (slowness + nausea for the duration).
+
+
+### Phase 14: knockdown triggers made reliable
+* A fall of EXACTLY 10 blocks counts now (it was "more than 10"), and falls are checked on landing (`LivingFallEvent`) so another mod changing the fall damage cannot block it.
+* Explosions: ANY explosion that goes off within 7 blocks of you throws you (stronger the closer it is), not only ones that deal at least 6 damage.
+* Gun detection: any projectile that is not one of vanilla's counts as a bullet (TACZ, Superb Warfare ...); thresholds lowered (blast 6, single hit 9).
+* In-game debug: every hit/fall/explosion tells the victim in chat what was seen and why it did or did not knock them down (`[knock] ...`).
+  Turn it off with `/revive knockdebug off`. If something still does not trigger, send me those chat lines (or the log) and I can see the exact source name.

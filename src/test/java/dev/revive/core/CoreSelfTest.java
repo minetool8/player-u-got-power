@@ -331,7 +331,7 @@ public final class CoreSelfTest {
         {
             ReviveConfig kc = new ReviveConfig();
             Random kr = new Random(7);
-            check(KnockdownRules.fall(kc, 9.9, kr) == null && KnockdownRules.fall(kc, 10.0, kr) == null, "fall: 10 blocks or less does not knock you down");
+            check(KnockdownRules.fall(kc, 9.9, kr) == null && KnockdownRules.fall(kc, 10.0, kr) != null, "fall: 10 blocks (exactly) knocks you down, 9.9 does not");
             KnockdownRules.Decision kf = KnockdownRules.fall(kc, 10.5, kr);
             check(kf != null && kf.cause() == KnockdownRules.Cause.FALL && kf.ticks() >= 60 && kf.ticks() <= 100, "fall: more than 10 blocks -> 3-5 s ragdoll");
             for (int n = 0; n < 500; n++) { int d = KnockdownRules.duration(kc, kr); if (d < 60 || d > 100) check(false, "duration always 3-5 s"); }
@@ -342,7 +342,9 @@ public final class CoreSelfTest {
             check(KnockdownRules.vehicle(kc, 0.1, 0, 0.1, kr) == null, "vehicle: slow car does nothing");
             KnockdownRules.Decision v1 = KnockdownRules.vehicle(kc, 0.6, 0, 0, kr), v2 = KnockdownRules.vehicle(kc, 3.0, 0, 0, kr);
             check(v1 != null && v1.dx() > 0.9 && v1.dy() > 0.2 && v1.speed() > 0.3f && v2.speed() == 0.80f, "vehicle: fast car throws you along its direction and up, capped");
-            check(KnockdownRules.explosion(kc, 3, 1, 0, 0, kr) == null && KnockdownRules.explosion(kc, 8, 0, 0, 1, kr) != null, "explosion threshold");
+            check(KnockdownRules.explosion(kc, 2, 1, 0, 0, kr) == null && KnockdownRules.explosion(kc, 8, 0, 0, 1, kr) != null, "explosion damage threshold");
+            KnockdownRules.Decision en = KnockdownRules.explosionNear(kc, 2.0, 1, 0, 0, kr), ef = KnockdownRules.explosionNear(kc, 6.5, 1, 0, 0, kr);
+            check(en != null && ef != null && en.speed() > ef.speed() && en.dx() > 0.9 && en.dy() > 0.2 && KnockdownRules.explosionNear(kc, 7.5, 1, 0, 0, kr) == null, "explosion nearby: knocked down, harder when closer, not when far");
             ReviveConfig off = new ReviveConfig(); off.knockdownEnabled = false;
             check(KnockdownRules.fall(off, 50, kr) == null && KnockdownRules.vehicle(off, 2, 0, 0, kr) == null, "disabled in config = never");
             KnockdownRules.BurstTracker bt = new KnockdownRules.BurstTracker();

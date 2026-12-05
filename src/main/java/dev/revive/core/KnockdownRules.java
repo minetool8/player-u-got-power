@@ -30,7 +30,7 @@ public final class KnockdownRules {
 
     /** Fell further than the limit and survived. */
     public static Decision fall(ReviveConfig c, double fallDistance, Random rng) {
-        if (!c.knockdownEnabled || fallDistance <= c.fallKnockdownBlocks) return null;
+        if (!c.knockdownEnabled || fallDistance < c.fallKnockdownBlocks - 1e-6) return null;
         return new Decision(Cause.FALL, duration(c, rng), 0, 0, 0, 0f);
     }
 
@@ -50,6 +50,14 @@ public final class KnockdownRules {
         double[] d = unit(vx, 0, vz, 0.35);                                           // thrown along the car's direction, and up
         float push = (float) Math.min(0.80, 0.15 + 0.6 * speed);
         return new Decision(Cause.VEHICLE, duration(c, rng), d[0], d[1], d[2], push);
+    }
+
+    /** An explosion went off {@code distance} blocks away (dx,dy,dz = from the blast to the victim). Closer = thrown harder. */
+    public static Decision explosionNear(ReviveConfig c, double distance, double dx, double dy, double dz, Random rng) {
+        if (!c.knockdownEnabled || distance > c.explosionKnockdownRange) return null;
+        double strength = Math.max(0.15, Math.min(1.0, 1.0 - distance / c.explosionKnockdownRange));
+        double[] d = unit(dx, dy, dz, 0.3);
+        return new Decision(Cause.EXPLOSION, duration(c, rng), d[0], d[1], d[2], (float) Math.min(0.45, 0.15 + 0.30 * strength));
     }
 
     public static Decision explosion(ReviveConfig c, double damage, double dx, double dy, double dz, Random rng) {
