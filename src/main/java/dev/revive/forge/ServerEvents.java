@@ -210,7 +210,7 @@ public final class ServerEvents {
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || e.side.isClient()) return;
-        if (M.isDowned(e.player.getUUID())) {
+        if (M.isDowned(e.player.getUUID()) || KnockSystem.isKnocked(e.player.getUUID())) {
             e.player.setPose(Pose.SWIMMING);
             e.player.setSprinting(false);
         }

@@ -31,7 +31,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.server.ServerLifecycleHooks;
 
 /** Decides WHEN a hit that does not kill throws the victim into a temporary ragdoll (see {@link KnockSystem}). UNVERIFIED in game. */
-@Mod.EventBusSubscriber(modid = ReviveMod.MODID)
+@Mod.EventBusSubscriber(modid = ReviveMod.ID)
 public final class KnockEvents {
     private static final KnockdownRules.BurstTracker BURSTS = new KnockdownRules.BurstTracker();
 
