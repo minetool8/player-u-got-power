@@ -84,7 +84,7 @@ final class KnockSystem {
                 ent.setDeltaMovement(Vec3.ZERO);
                 ent.fallDistance = 0;
                 ent.setNoGravity(true);
-                ent.setForcedPose(Pose.SWIMMING);
+                ent.setPose(Pose.SWIMMING);
                 lock(ent);
                 if (ent instanceof ServerPlayer sp && now % 10 == 0) {
                     Vec3 lastTp = ServerEvents.lastTp.get(id);
@@ -179,7 +179,7 @@ final class KnockSystem {
     }
 
     private static void unlock(Entity ent) {
-        ent.setForcedPose(null);
+        ent.setPose(Pose.STANDING);
         ent.setNoGravity(false);
         if (ent instanceof LivingEntity le) {
             AttributeInstance a = le.getAttribute(Attributes.MOVEMENT_SPEED);
