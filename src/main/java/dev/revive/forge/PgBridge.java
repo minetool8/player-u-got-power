@@ -37,6 +37,9 @@ final class PgBridge {
     private static Constructor<?> ctorState;
     private static Field fRag, fLife, fDirty, fCliOff, fCliPrevOff, fCliRot, fCliPrevRot, fScale;
     private static Object[] PARTS;
+    private static Method mHooksPut;
+    private static Constructor<?> ctorInfo;
+    private static boolean knockOk;
 
     static final String TAG = "revive_downed";
 
@@ -75,6 +78,15 @@ final class PgBridge {
                 mTrTranslation = cTr.getDeclaredMethod("translation"); mTrTranslation.setAccessible(true);
                 mTrRotation = cTr.getDeclaredMethod("rotation"); mTrRotation.setAccessible(true);
                 ok = PARTS.length == CarryPose.COUNT;
+                try {   // Pixel Gore's one-shot "throw this body" hook (used for its own shotgun / blast deaths); optional
+                    Class<?> cHooks = Class.forName("com.pixelg.gore.entity.RagdollHooks");
+                    Class<?> cInfo = Class.forName("com.pixelg.gore.entity.RagdollHooks$Info");
+                    ctorInfo = cInfo.getConstructor(boolean.class, float.class, boolean.class, double.class, double.class, double.class, double.class, double.class, double.class, float.class);
+                    mHooksPut = cHooks.getMethod("put", UUID.class, cInfo);
+                    knockOk = true;
+                } catch (Throwable t) {
+                    knockOk = false;
+                }
                 LOG.info("[revive] Pixel Gore ragdoll bridge {}", ok ? "ready" : "disabled (unexpected body part count)");
             } catch (Throwable t) {
                 ok = false;
@@ -85,6 +97,18 @@ final class PgBridge {
     }
 
     static boolean isCorpse(Entity e) { return ok && cCorpse.isInstance(e); }
+
+    /**
+     * Tells Pixel Gore to launch the NEXT ragdoll built for {@code id} with an impulse at the torso: direction = unit world vector, speed in blocks/tick
+     * (Pixel Gore caps its own shotgun bursts at 0.3). Must be called right before the corpse is added to the world.
+     */
+    static void knockImpulse(UUID id, float bodyYaw, double dx, double dy, double dz, float speed) {
+        if (!knockOk || speed <= 0f) return;
+        try {
+            Object info = ctorInfo.newInstance(false, bodyYaw, true, 0.0, 18.0, 0.0, dx, dy, dz, speed);
+            mHooksPut.invoke(null, id, info);
+        } catch (Throwable ignored) { }
+    }
 
     static UUID sourceOf(Entity corpse) {
         try { return (UUID) mSource.invoke(corpse); } catch (Throwable t) { return null; }

@@ -89,3 +89,19 @@ Touch'n Motion makes a standing player look at the nearest creature, and it skip
 invisible on the local client only (their own model is not drawn anyway - the ragdoll is), so your character no longer keeps turning to look at the person
 on your back. It is undone when the carry ends (unless they really have an invisibility effect). Nothing changes on the server, so zombie targeting and
 all other gameplay are untouched. Dragging is unchanged.
+
+
+## Phase 13: temporary ragdoll ("knockdown") - UNVERIFIED in game
+You survive, fall over as a real Pixel Gore ragdoll for 3-5 seconds (random), then stand up by yourself. No heart timer, no revive needed.
+Triggers (only if the hit does NOT kill you - a killing hit still sends you into the normal downed state):
+* **Fall of more than 10 blocks** (config `fallKnockdownBlocks`).
+* **Heavy gun hit**: a shotgun blast (damage from gun hits within about 3 ticks adds up to `gunBurstDamage` = 8) or one hit of `gunSingleHitDamage` = 10.
+  Gun hits are recognised as TACZ bullets (entity / damage type names containing "tacz" / "bullet" / "gun"). You are pushed away from the shooter,
+  harder for bigger blasts (uses Pixel Gore's own impulse hook, capped like its shotgun deaths).
+* **Fast vehicle**: any big non-living thing that moves at least `vehicleMinSpeed` = 0.30 blocks/tick (6 blocks/s) when it hits you, measured from how far
+  it moved this tick, so it works for Immersive Vehicles / Belroft / any vehicle mod. You are thrown along its direction and up, harder the faster it is.
+* **Explosion** of at least `explosionKnockdownDamage` = 6.
+While down you cannot move, jump, attack or use items; the camera is in the ragdoll's head and a thin "Getting up..." bar shows. After standing up you are
+slowed for 2 s and cannot be knocked down again for `knockdownCooldownSeconds` = 3. If the body is killed while knocked down it is handed to the downed
+system (same ragdoll, no jump). Settings are plain fields in `core/ReviveConfig.java`. Test it with `/revive knock [seconds]`.
+Without Pixel Gore a knockdown is just a stumble (slowness + nausea for the duration).

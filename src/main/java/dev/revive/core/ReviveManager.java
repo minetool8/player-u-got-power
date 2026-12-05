@@ -29,6 +29,7 @@ public final class ReviveManager {
 
     // ---------- registration ----------
     public void register(UUID id) { actors.computeIfAbsent(id, Actor::new); }
+    public boolean isRegistered(UUID id) { return actors.containsKey(id); }
 
     /** Remove an actor entirely (after permanent cleanup). Breaks all links first. */
     public void forget(UUID id) {

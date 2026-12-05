@@ -25,6 +25,7 @@ public final class ReviveNet {
         CH.registerMessage(id++, ActionMsg.class, ActionMsg::enc, ActionMsg::dec, ActionMsg::handle);
         CH.registerMessage(id++, RagdollMsg.class, RagdollMsg::enc, RagdollMsg::dec, RagdollMsg::handle);
         CH.registerMessage(id++, PullSetMsg.class, PullSetMsg::enc, PullSetMsg::dec, PullSetMsg::handle);
+        CH.registerMessage(id++, KnockSetMsg.class, KnockSetMsg::enc, KnockSetMsg::dec, KnockSetMsg::handle);
     }
 
     /** Personal state, server -> the one player it concerns. */
@@ -62,6 +63,23 @@ public final class ReviveNet {
         }
         static void handle(DownedSetMsg m, Supplier<NetworkEvent.Context> c) {
             c.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientState.onDownedSet(m.ids)));
+            c.get().setPacketHandled(true);
+        }
+    }
+
+    /** Who is knocked down right now (temporary ragdoll) and for how long: drives the camera, input lock and the "getting up" bar. */
+    public static final class KnockSetMsg {
+        public record Entry(UUID id, int left, int total) { }
+        public final List<Entry> entries;
+        public KnockSetMsg(Collection<Entry> entries) { this.entries = new ArrayList<>(entries); }
+        void enc(FriendlyByteBuf b) { b.writeVarInt(entries.size()); for (Entry e : entries) { b.writeUUID(e.id()); b.writeVarInt(e.left()); b.writeVarInt(e.total()); } }
+        static KnockSetMsg dec(FriendlyByteBuf b) {
+            int n = b.readVarInt(); List<Entry> l = new ArrayList<>();
+            for (int i = 0; i < n; i++) l.add(new Entry(b.readUUID(), b.readVarInt(), b.readVarInt()));
+            return new KnockSetMsg(l);
+        }
+        static void handle(KnockSetMsg m, Supplier<NetworkEvent.Context> c) {
+            c.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> ClientState.onKnockSet(m.entries)));
             c.get().setPacketHandled(true);
         }
     }

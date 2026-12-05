@@ -327,6 +327,42 @@ public final class CoreSelfTest {
             CarryPose.T[] t3 = TorsoFollow.adjust(pose, cx, cy, cz, yaw, new float[]{0, 2, 0, 0, 0, 0});
             check(Math.abs((pose[CarryPose.TORSO].t[1] - t3[CarryPose.TORSO].t[1]) - 2 * TorsoFollow.UNIT) < 1e-9, "torso follow: body offset moves the carried body too");
         }
+        // 10. knockdown (temporary ragdoll): rules + timers
+        {
+            ReviveConfig kc = new ReviveConfig();
+            Random kr = new Random(7);
+            check(KnockdownRules.fall(kc, 9.9, kr) == null && KnockdownRules.fall(kc, 10.0, kr) == null, "fall: 10 blocks or less does not knock you down");
+            KnockdownRules.Decision kf = KnockdownRules.fall(kc, 10.5, kr);
+            check(kf != null && kf.cause() == KnockdownRules.Cause.FALL && kf.ticks() >= 60 && kf.ticks() <= 100, "fall: more than 10 blocks -> 3-5 s ragdoll");
+            for (int n = 0; n < 500; n++) { int d = KnockdownRules.duration(kc, kr); if (d < 60 || d > 100) check(false, "duration always 3-5 s"); }
+            check(KnockdownRules.gun(kc, 3, 3, 1, 0, 0, kr) == null, "gun: a light hit does nothing");
+            KnockdownRules.Decision g1 = KnockdownRules.gun(kc, 9, 3, 1, 0, 0, kr), g2 = KnockdownRules.gun(kc, 3, 11, 0, 0, 1, kr), g3 = KnockdownRules.gun(kc, 40, 5, 1, 0, 0, kr);
+            check(g1 != null && g2 != null && g3 != null, "gun: a shotgun burst or one heavy hit knocks you down");
+            check(g1.dx() > 0.9 && g1.dy() > 0 && g1.speed() > 0.1f && g3.speed() <= 0.30f + 1e-6f && g3.speed() > g1.speed(), "gun: pushed away from the shooter, harder for bigger blasts, capped");
+            check(KnockdownRules.vehicle(kc, 0.1, 0, 0.1, kr) == null, "vehicle: slow car does nothing");
+            KnockdownRules.Decision v1 = KnockdownRules.vehicle(kc, 0.6, 0, 0, kr), v2 = KnockdownRules.vehicle(kc, 3.0, 0, 0, kr);
+            check(v1 != null && v1.dx() > 0.9 && v1.dy() > 0.2 && v1.speed() > 0.3f && v2.speed() == 0.80f, "vehicle: fast car throws you along its direction and up, capped");
+            check(KnockdownRules.explosion(kc, 3, 1, 0, 0, kr) == null && KnockdownRules.explosion(kc, 8, 0, 0, 1, kr) != null, "explosion threshold");
+            ReviveConfig off = new ReviveConfig(); off.knockdownEnabled = false;
+            check(KnockdownRules.fall(off, 50, kr) == null && KnockdownRules.vehicle(off, 2, 0, 0, kr) == null, "disabled in config = never");
+            KnockdownRules.BurstTracker bt = new KnockdownRules.BurstTracker();
+            UUID u = new UUID(1, 2);
+            double t1 = bt.add(u, 100, 2.0, 1, 0, 0), t2 = bt.add(u, 100, 3.0, 1, 0, 0), t3 = bt.add(u, 102, 4.0, 1, 0, 0);
+            check(t1 == 2.0 && t2 == 5.0 && t3 == 9.0, "burst: pellets in the same few ticks add up");
+            check(bt.add(u, 110, 1.0, 0, 0, 1) == 1.0, "burst: a later hit starts a new burst");
+            // manager
+            KnockdownManager km = new KnockdownManager(kc);
+            UUID ka = new UUID(5, 5);
+            check(km.start(ka, 60) && km.isKnocked(ka) && !km.start(ka, 80), "knockdown: starts once");
+            for (int n = 0; n < 59; n++) check(km.tick().isEmpty(), "knockdown: still down");
+            check(km.ticksLeft(ka) == 1 && km.ticksTotal(ka) == 60, "knockdown: timer");
+            List<UUID> up = km.tick();
+            check(up.size() == 1 && up.get(0).equals(ka) && !km.isKnocked(ka), "knockdown: gets up by itself after the time");
+            check(!km.start(ka, 60) && km.inCooldown(ka), "knockdown: cooldown after getting up");
+            for (int n = 0; n < 61; n++) km.tick();
+            check(km.start(ka, 60), "knockdown: possible again after the cooldown");
+            check(km.cancel(ka) && !km.isKnocked(ka) && km.ids().isEmpty(), "knockdown: cancel (e.g. became downed)");
+        }
 System.out.println("ALL OK (" + passed + " checks)");
     }
 }

@@ -516,6 +516,17 @@ public final class ServerEvents {
                 .then(Commands.literal("penalty").then(Commands.argument("seconds", IntegerArgumentType.integer(0, 120)).executes(c -> {
                     ReviveMod.CONFIG.zombieHitPenaltySeconds = IntegerArgumentType.getInteger(c, "seconds");
                     msg(c, "Mob hit penalty = " + ReviveMod.CONFIG.zombieHitPenaltySeconds + "s"); return 1; }))))
+            .then(Commands.literal("knock").executes(c -> {                      // test the temporary ragdoll without a shotgun or a car
+                ServerPlayer p = c.getSource().getPlayerOrException();
+                M.register(p.getUUID());
+                msg(c, KnockSystem.forceStart(p, 4) ? "Knocked down for 4s (you get up by yourself)" : "Could not knock you down (already down / cooldown / disabled / downed)");
+                return 1; })
+                .then(Commands.argument("seconds", IntegerArgumentType.integer(1, 30)).executes(c -> {
+                    ServerPlayer p = c.getSource().getPlayerOrException();
+                    M.register(p.getUUID());
+                    int sec = IntegerArgumentType.getInteger(c, "seconds");
+                    msg(c, KnockSystem.forceStart(p, sec) ? "Knocked down for " + sec + "s" : "Could not knock you down (already down / cooldown / disabled / downed)");
+                    return 1; })))
             .then(Commands.literal("status").executes(c -> {
                 ServerPlayer p = c.getSource().getPlayerOrException();
                 String s = "state=" + M.lifeState(p.getUUID()) + " left=" + M.downedTicksLeft(p.getUUID()) / 20 + "s speed=" + M.speedMultiplier(p.getUUID());

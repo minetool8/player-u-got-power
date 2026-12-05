@@ -59,6 +59,9 @@ public final class ClientEvents {
             Minecraft mc = Minecraft.getInstance();
             Player p = mc.player;
             if (p == null || mc.level == null) { ClientState.reset(); return; }
+            ClientState.localId = p.getUUID();
+            ClientState.knockTick();
+            if (ClientState.knockedLocal() && !ClientState.downed) { p.setPose(Pose.SWIMMING); p.setSprinting(false); }   // knocked down: lying there
             if (ClientState.downed) {
                 p.setPose(Pose.SWIMMING);
                 p.setSprinting(false);
@@ -107,7 +110,7 @@ public final class ClientEvents {
         @SubscribeEvent
         public static void move(MovementInputUpdateEvent e) {
             Input in = e.getInput();
-            if (ClientState.downed) {
+            if (ClientState.downed || ClientState.knockedLocal()) {
                 in.leftImpulse = 0; in.forwardImpulse = 0;
                 in.up = in.down = in.left = in.right = false;
                 in.jumping = false; in.shiftKeyDown = false;
@@ -118,7 +121,7 @@ public final class ClientEvents {
 
         @SubscribeEvent
         public static void interact(InputEvent.InteractionKeyMappingTriggered e) {
-            if (ClientState.downed) { e.setCanceled(true); e.setSwingHand(false); }
+            if (ClientState.downed || ClientState.knockedLocal()) { e.setCanceled(true); e.setSwingHand(false); }
         }
 
         @SubscribeEvent
@@ -138,7 +141,7 @@ public final class ClientEvents {
             if (e.phase == TickEvent.Phase.START) {
                 camActive = false;
                 CarryRender.apply(mc, e.renderTickTime);   // carried bodies are drawn as part of their carrier, every frame
-                if (p == null || !ClientState.downed) return;
+                if (p == null || (!ClientState.downed && !ClientState.knockedLocal())) return;
                 double[] c;
                 if (ClientRagdolls.isPg(p.getUUID())) {
                     c = PgBridge.headCamera(mc.level.entitiesForRendering(), p.getUUID(), e.renderTickTime, p.position().add(0, 0.3, 0));
@@ -174,7 +177,7 @@ public final class ClientEvents {
         }
 
         @SubscribeEvent
-        public static void hand(RenderHandEvent e) { if (ClientState.downed) e.setCanceled(true); }
+        public static void hand(RenderHandEvent e) { if (ClientState.downed || ClientState.knockedLocal()) e.setCanceled(true); }
 
         @SubscribeEvent
         public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { ClientState.reset(); }
@@ -187,6 +190,13 @@ public final class ClientEvents {
         Minecraft mc = Minecraft.getInstance();
         if (mc.options.hideGui || mc.player == null) return;
         var font = mc.font;
+        if (ClientState.knockedLocal() && !ClientState.downed) {                // knocked down: a thin "getting up" bar
+            float f = ClientState.knockFraction();
+            int bw = 120, bx = w / 2 - bw / 2, by = h - 70;
+            g.drawCenteredString(font, "Getting up...", w / 2, by - 12, 0xFFFFFF);
+            g.fill(bx - 1, by - 1, bx + bw + 1, by + 5, 0xA0000000);
+            g.fill(bx, by, bx + (int) (bw * f), by + 4, 0xFFFFFFFF);
+        }
         if (ClientState.downed) {
             float frac = Mth.clamp(ClientState.left / (float) ClientState.total, 0f, 1f);
             int a = (int) (50 + 110 * (1f - frac));

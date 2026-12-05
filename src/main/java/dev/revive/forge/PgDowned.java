@@ -41,6 +41,13 @@ final class PgDowned {
         UUID id = le.getUUID();
         if (CORPSE.containsKey(id)) return true;
         if (FAILED.contains(id)) return false;
+        UUID adopt = KnockSystem.handOver(id);      // already ragdolled (knocked down)? keep that very body and just make it a downed one
+        if (adopt != null) {
+            CORPSE.put(id, adopt);
+            le.setNoGravity(true);
+            marker(le, false);
+            return true;
+        }
         discardOld(sl, id);
         PgBridge.syncInjuries(le, ServerEvents.M.injury(id));
         Entity c = PgBridge.create(sl, le);
@@ -64,7 +71,7 @@ final class PgDowned {
     }
 
     /** Old corpse of the same entity left from before a restart. */
-    private static void discardOld(ServerLevel sl, UUID id) {
+    static void discardOld(ServerLevel sl, UUID id) {
         List<Entity> kill = new ArrayList<>();
         for (Entity e : sl.getAllEntities()) if (PgBridge.isCorpse(e) && e.getTags().contains(PgBridge.TAG) && id.equals(PgBridge.sourceOf(e))) kill.add(e);
         for (Entity e : kill) e.discard();
